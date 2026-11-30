@@ -1,6 +1,7 @@
 """What may be public: the footage-free render, whole-play measures, a status page."""
 from __future__ import annotations
 
+import hashlib
 import math
 import re
 from pathlib import Path
@@ -79,6 +80,10 @@ def public_measures(report: dict | None) -> dict:
 
 
 # --- the status page ---
+
+def sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
 
 def status_page(job: dict) -> str:
     """What anyone may know of a job: no file names, no error text, no paths."""

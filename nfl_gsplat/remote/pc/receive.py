@@ -18,6 +18,7 @@ _HASH = re.compile(r"[0-9a-f]{64}")
 _COMMIT = re.compile(r"[0-9a-f]{40}")
 _UPLOAD = re.compile(r"incoming/[A-Za-z0-9._-]+")
 _DAY = 24 * 3600
+_NAMES = {"ls-remote", "push", "fetch"}
 
 
 def sha256_file(path: Path) -> str:
@@ -90,12 +91,17 @@ def has_snapshot(store: Store, sha) -> bool:
 
 
 def git(store: Store, cwd: Path, *args: str, check: bool = True, env: dict | None = None,
-        stdin: bytes | None = None) -> subprocess.CompletedProcess:
+        stdin: bytes | None = None, timeout: float | None = None) -> subprocess.CompletedProcess:
     clean = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-    r = subprocess.run([store.settings["git"], *args], cwd=cwd, input=stdin, capture_output=True,
-                       env={**clean, "GIT_TERMINAL_PROMPT": "0", **(env or {})})
+    name = next((a for a in args if a in _NAMES), args[0])
+    try:
+        r = subprocess.run([store.settings["git"], *args], cwd=cwd, input=b"" if stdin is None else stdin,
+                           capture_output=True, timeout=timeout,
+                           env={**clean, "GIT_TERMINAL_PROMPT": "0", **(env or {})})
+    except subprocess.TimeoutExpired:
+        raise AgentError(f"git {name} gave no answer in {timeout:.0f} seconds.") from None
     if check and r.returncode:
-        raise AgentError(f"git {args[0]} failed: {r.stderr.decode(errors='replace').strip()}")
+        raise AgentError(f"git {name} failed: {r.stderr.decode(errors='replace').strip()}")
     return r
 
 

@@ -1,6 +1,7 @@
 """One job, from checkout to the end, in a process of its own."""
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shutil
@@ -9,7 +10,7 @@ import time
 import traceback
 from pathlib import Path
 
-from . import launch, results
+from . import launch, publish, results
 from .jobs import PLAY_OPTIONS, now
 from .receive import git
 from .store import AgentError, Store, read_json, write_json
@@ -72,6 +73,14 @@ class Worker:
         self.job.update(changes)
         self.store.write_job(self.job)
 
+    def announce(self) -> None:
+        """Publish where the job is. Trouble is noted, never fatal, and tried again next time."""
+        try:
+            publish.publish(self.store, self.job)
+            self.save(published=self.job["state"] != "running", publish_error=None)
+        except Exception as e:
+            self.save(publish_error=str(e) or type(e).__name__)
+
     def _markers(self) -> list[Path]:
         return sorted(self.run_dir.glob(".done_*"), key=lambda p: (p.stat().st_mtime_ns, p.name))
 
@@ -80,6 +89,7 @@ class Worker:
         stages = [p.name.removeprefix(".done_") for p in self._markers()]
         if len(stages) > len(self.job["stages"]):
             self.save(stages=stages, stage=stages[-1])
+            self.announce()
         if (self.dir / "stop").exists():
             raise Stopped
 
@@ -124,6 +134,7 @@ class Worker:
     def public_render(self, tree: Path, env: dict) -> None:
         """The render that may be published, kept only if nothing shows footage in it."""
         self.save(stage="public_render")
+        self.announce()
         python = self.store.settings["python_smplx"]
         env = {**env, "PYTHONPATH": str(tree), "PYTHONIOENCODING": "utf-8"}
         argv = results.render_command(python, self.run_dir, self.job["play"]["options"])
@@ -150,6 +161,10 @@ class Worker:
 
     def run(self) -> None:
         self.save(worker=os.getpid())
+        if self.job["resumes"]:                     # its page may still say "running"
+            with contextlib.suppress(Exception):
+                publish.publish(self.store, self.store.read_job(self.job["resumes"]))
+        self.announce()
         try:
             self.body()
             self.save(state="done", ended=now())
@@ -161,6 +176,9 @@ class Worker:
             with open(self.store.root / "agent-errors.log", "a", encoding="utf-8") as f:
                 f.write(f"{self.job['id']}\n{traceback.format_exc()}\n")
             self.save(state="failed", ended=now(), error=f"{type(e).__name__}: {e}", failed_after=self.job["stage"])
+        self.announce()
+        if self.job["shutdown_after"] and self.job["state"] == "done" and self.job["published"]:
+            subprocess.run(self.store.settings["shutdown_cmd"], stdin=subprocess.DEVNULL)
 
 
 def run(store: Store, job_id: str) -> None:

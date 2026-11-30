@@ -12,7 +12,7 @@ import sys
 import traceback
 from pathlib import Path
 
-from . import jobs, launch, receive, worker
+from . import jobs, launch, publish as publishing, receive, worker
 from .store import AgentError, Store
 
 COMMANDS = {}
@@ -77,6 +77,21 @@ def log(store: Store, req: dict) -> dict:
 def stop(store: Store, req: dict) -> dict:
     jobs.stop(store, req.get("job"))
     return {}
+
+
+@command
+def publish(store: Store, req: dict) -> dict:
+    jobs.listing(store)                         # a dead job reads interrupted, not running
+    job = store.read_job(req.get("job"))
+    if job["state"] == "running":
+        raise AgentError(f"job {job['id']} is running; it publishes itself.")
+    try:
+        commit = publishing.publish(store, job)
+    except AgentError as e:
+        store.write_job({**job, "publish_error": str(e)})
+        raise
+    store.write_job({**job, "published": True, "publish_error": None})
+    return {"commit": commit}
 
 
 def main(argv: list[str] | None = None) -> int:
