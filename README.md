@@ -3,8 +3,8 @@
 - job: 20261130-181814-8aeeed7
 - play: gate-gpu-connected-2
 - state: running
-- stage: one
-- stages done: 1
+- stage: two
+- stages done: 2
 - started: 2026-11-30T18:18:14Z
 - base: 4606a1913eb087353d0f3bf1aba1eb39cdbc292f
 - edited files: 0
