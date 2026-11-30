@@ -1,6 +1,7 @@
 """One job, from checkout to the end, in a process of its own."""
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -8,7 +9,7 @@ import time
 import traceback
 from pathlib import Path
 
-from . import launch
+from . import launch, results
 from .jobs import PLAY_OPTIONS, now
 from .receive import git
 from .store import AgentError, Store, read_json, write_json
@@ -77,8 +78,8 @@ class Worker:
     def look(self) -> None:
         """Note the stages finished so far, and whether to stop."""
         stages = [p.name.removeprefix(".done_") for p in self._markers()]
-        if stages != self.job["stages"]:
-            self.save(stages=stages, stage=stages[-1] if stages else None)
+        if len(stages) > len(self.job["stages"]):
+            self.save(stages=stages, stage=stages[-1])
         if (self.dir / "stop").exists():
             raise Stopped
 
@@ -112,11 +113,40 @@ class Worker:
         if not (self.run_dir / ".done_hifi").exists():
             raise StageFailed("the pipeline ended without its render", 0)
 
+    def measures(self) -> None:
+        report = self.dir / "diag" / f"{self.run_dir.name}_latest_plausibility.json"
+        try:
+            data = json.loads(report.read_text(encoding="utf-8"))
+        except (OSError, ValueError):           # 07l never stops a run, so neither does its report
+            data = None
+        write_json(self.dir / "measures.json", results.public_measures(data))
+
+    def public_render(self, tree: Path, env: dict) -> None:
+        """The render that may be published, kept only if nothing shows footage in it."""
+        self.save(stage="public_render")
+        python = self.store.settings["python_smplx"]
+        env = {**env, "PYTHONPATH": str(tree), "PYTHONIOENCODING": "utf-8"}
+        argv = results.render_command(python, self.run_dir, self.job["play"]["options"])
+        shutil.rmtree(self.run_dir / "render_public", ignore_errors=True)
+        video = self.dir / "public_720.mp4"
+        said = self.command(argv, tree, env, "the public render")
+        try:
+            results.check_render(argv, said)
+        except results.Unsafe as e:
+            self.save(checks=f"failed: {e}", video="held")
+            return
+        self.command([python, "-c", results.ENCODE, str(self.run_dir / "render_public" / "play.mp4"), str(video)],
+                     tree, env, "the 720p encode")
+        self.save(checks="passed", video="made")
+
     def body(self) -> None:
         tree = checkout(self.store, self.job)
         self.run_dir.mkdir(parents=True, exist_ok=True)
         (self.dir / "diag").mkdir(parents=True, exist_ok=True)
-        self.pipeline(tree, environment(self.store, self.job))
+        env = environment(self.store, self.job)
+        self.pipeline(tree, env)
+        self.measures()
+        self.public_render(tree, env)
 
     def run(self) -> None:
         self.save(worker=os.getpid())

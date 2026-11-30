@@ -88,17 +88,24 @@ done
 echo "PLAY DONE"
 """
 
-# Stands in for scripts/05k_render_hifi.py and the ffmpeg lookup.
-RENDER = """\
-import sys
+# Stands in for scripts/05k_render_hifi.py: a real, tiny video when ffmpeg is here.
+RENDER = """import subprocess, sys
 from pathlib import Path
+import imageio_ffmpeg
 a = sys.argv
 out = Path(a[a.index("--out-dir") + 1])
+if (out.parent.parent / "fail_public").exists():
+    sys.exit(3)
 out.mkdir(parents=True, exist_ok=True)
 (out / "frame_00001.png").write_bytes(b"frame")
-(out / "play.mp4").write_bytes(b"\\0\\0\\0\\x18ftypmp42" + b"public render")
+subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-loglevel", "error", "-f", "lavfi", "-i",
+                "color=c=green:s=64x36:d=0.2", "-pix_fmt", "yuv420p", str(out / "play.mp4")], check=True)
 print("timeline: 1 frame")
+if Path("say_footage.txt").exists():
+    print("field from footage: x.npz")
 """
+# The worker asks the PC's Python for ffmpeg; the fake answers with this machine's.
+FFMPEG = f"def get_ffmpeg_exe():\n    return {shutil.which('ffmpeg')!r}\n"
 
 REPORT = {"tag": "latest", "play": "play_001__x", "ids_drawn": 22, "body_frames": 100,
           "hops": {"full": 1, "live": 0, "worst_live": [{"pid": 3}]},
@@ -118,6 +125,7 @@ class FakeRun:
         self._git("config", "user.name", "t")
         self._git("config", "user.email", "t@example.invalid")
         for rel, text in {"scripts/pipeline_play.sh": PIPELINE, "scripts/05k_render_hifi.py": RENDER,
+                          "imageio_ffmpeg.py": FFMPEG,
                           "label.txt": "committed\n", "report.json": json.dumps(REPORT),
                           ".gitattributes": "* text=auto eol=lf\n*.png binary\n", ".gitignore": "*.pt\n"}.items():
             self.edit(rel, text)

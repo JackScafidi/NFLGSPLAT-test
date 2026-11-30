@@ -78,7 +78,7 @@ def log(store: Store, job, offset) -> dict:
 # --- starting ---
 
 def _check_play(play: dict) -> None:
-    for key in ("game", "play"):
+    for key in ("name", "game", "play"):
         if not isinstance(play.get(key), str) or not _FOLDER.fullmatch(play[key]):
             raise AgentError(f"the play's {key} is not a plain name: {play.get(key)!r}.")
     for key in ("sideline", "endzone"):
@@ -150,7 +150,8 @@ def start(store: Store, req: dict) -> dict:
                "inputs": req["inputs"], "attachments": req["attachments"], "run_dir": str(folder), "run_key": key,
                "resumes": resumed["id"] if resumed else None, "shutdown_after": bool(req["shutdown_after"]),
                "started": now(), "ended": None, "exit_code": None, "error": None, "failed_after": None,
-               "worker": None, "child": None, "published": False, "publish_error": None}
+               "worker": None, "child": None, "published": False, "publish_error": None,
+               "checks": None, "video": None, "hashes": {}}
         store.write_job(job)
         (store.job_dir(job["id"]) / "changes.patch").write_text(req["patch"], encoding="utf-8", newline="")
         launch.start([launch.PYTHON, str(store.root / "agent.pyz"), "worker", job["id"]], store.root)
