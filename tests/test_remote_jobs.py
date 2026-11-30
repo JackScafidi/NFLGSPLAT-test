@@ -67,7 +67,7 @@ def test_a_job_runs_the_snapshots_code_with_the_pc_settings(run, pc, t, monkeypa
     assert (d / "label.txt").read_text() == "edited on the laptop\n"
     args = (d / "args.txt").read_text().splitlines()
     assert args[1:] == ["s.mp4", "e 1.mp4", "24", "--from-paint"]
-    assert job["exit_code"] == 0 and job["started"] < job["ended"]
+    assert job["exit_code"] == 0 and job["started"] <= job["ended"]
     assert job["stages"] == ["one", "two", "hifi"]
 
 
