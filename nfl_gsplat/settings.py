@@ -39,6 +39,7 @@ ENV = {
     "data_root": "NFLG_DATA_ROOT",
     "body_models": "NFLG_BODY_MODELS",
     "diag_dir": "NFLG_DIAG_DIR",
+    "third_party": "NFLG_THIRD_PARTY",
     "python_nflgsplat": "NFLG_PY_NFLGSPLAT",
     "python_smplx": "NFLG_PY_SMPLX",
 }
@@ -56,6 +57,7 @@ class Settings:
     data_root: Path
     body_models: Path
     diag_dir: Path
+    third_party: Path
     python_nflgsplat: Path | None
     python_smplx: Path | None
 
@@ -115,6 +117,7 @@ def load(*, environ: Mapping[str, str] | None = None, local_yaml: Path | None = 
         data_root=data_root,
         body_models=body_models,
         diag_dir=_as_path(raw("diag_dir") or "outputs/diag"),
+        third_party=_as_path(raw("third_party") or "third_party"),
         python_nflgsplat=_as_path(raw("python_nflgsplat")) if raw("python_nflgsplat") else None,
         python_smplx=_as_path(raw("python_smplx")) if raw("python_smplx") else None,
     )

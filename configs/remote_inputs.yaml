@@ -1,0 +1,21 @@
+# What a run reads that Git does not carry (docs/Reference/play-1-inputs.md).
+# The play's two clips are added by its play file. "checkout" is the repo
+# folder on the laptop and the run checkout on the PC.
+
+# Without these the run stops before anything is sent.
+- {root: data_root, glob: "body_models/smplx/SMPLX_NEUTRAL.npz", required: true}
+- {root: data_root, glob: "body_models/vposer/V02_05/snapshots/*", required: true}
+- {root: data_root, glob: "rosters/*/rosters.parquet", required: true}
+- {root: data_root, glob: "rosters/*/roster_weekly.parquet", required: true}
+- {root: third_party, glob: "SMPLest-X/main/inference.py", required: true}
+- {root: third_party, glob: "SMPLest-X/pretrained_models/smplest_x_h/smplest_x_h.pth.tar", required: true}
+- {root: third_party, glob: "SMPLest-X/pretrained_models/smplest_x_h/config_base.py", required: true}
+
+# Sent when present.
+- {root: data_root, glob: "body_models/smplx/*.npz", required: false}
+- {root: data_root, glob: "body_models/vposer/V02_05/**/*", required: false}
+- {root: data_root, glob: "body_models/ball_yolov8.pt", required: false}
+- {root: data_root, glob: "rosters/**/*", required: false}
+- {root: data_root, glob: "models/**/*", required: false}
+- {root: third_party, glob: "SMPLest-X/**/*", required: false}
+- {root: checkout, glob: "yolov8*.pt", required: false}

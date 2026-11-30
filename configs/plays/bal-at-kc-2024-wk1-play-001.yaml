@@ -1,0 +1,10 @@
+# BAL at KC, 2024 week 1: KC 2nd and 20 at the BLT 24. The clips are not in Git.
+game: bal_at_kc_2024_wk1
+play: play_001
+sideline: 001_Sideline_KC_2-20_BLT_24.mp4
+endzone: 002_Endzone_KC_2-20_BLT_24.mp4
+los_yards: 24
+from_paint: true
+options:
+  RED: KC
+  WHITE: BAL

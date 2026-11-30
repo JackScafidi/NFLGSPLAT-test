@@ -1,6 +1,6 @@
 ---
 type: index
-updated: 2026-11-25
+updated: 2026-11-29
 ---
 
 # Decisions
@@ -29,6 +29,7 @@ New note: copy [the template](../Templates/decision.md).
 | [0016](0016-one-numpy-2-environment.md) | One NumPy 2 environment for the whole pipeline | proposed (direction chosen) | 2026-11-25 |
 | [0017](0017-archive-the-slurm-path.md) | Archive the SLURM path, don't delete it | accepted | 2026-11-25 |
 | [0018](0018-capitalize-vault-folders.md) | Capitalize the vault's top-level folders | accepted | 2026-11-25 |
+| [0019](0019-remote-runs.md) | Run plays from the laptop, on the PC | accepted | 2026-11-29 |
 
 Decisions 0005 to 0013 come from HANDOFF.md's "What has been measured and
 rejected" list (recorded 2026-11-24, evidence word for word). Many more

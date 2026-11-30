@@ -159,7 +159,8 @@ def main():
     ap.add_argument("--stop-frames", type=int, default=10)
     ap.add_argument("--carrier", type=int, default=None, help="end the play where this id stops instead of where the crowd does")
     ap.add_argument("--end", type=int, default=None, help="the dead-ball frame itself (skips the guess)")
-    ap.add_argument("--body-models", type=Path, default=Path("data/body_models"))
+    ap.add_argument("--body-models", type=Path, default=None,
+                    help="default: the settings' body_models")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
     out = {"snap": args.snap, "tail": args.tail}
@@ -168,10 +169,11 @@ def main():
     else:
         import smplx
 
+        from nfl_gsplat import settings
         from nfl_gsplat.render import motion_rulers as mr
         from nfl_gsplat.render.play_timeline import load_play_timeline
 
-        model = smplx.create(str(args.body_models), model_type="smplx", gender="neutral", num_betas=10,
+        model = smplx.create(str(args.body_models or settings.get().body_models), model_type="smplx", gender="neutral", num_betas=10,
                              use_pca=False, batch_size=1)
         tl, _tracks, df, _frames, _poses = load_play_timeline(args.play_dir, model)
         pos = mr.positions_by_id(tl.states)

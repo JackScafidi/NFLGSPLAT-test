@@ -22,7 +22,7 @@ ball and the referees out, on every frame.
 | `Decisions/` | One note per decision: what was chosen, why, what it rules out | [Decisions](Decisions/Decisions.md) |
 | `Journal/` | One dated note per working session from 2026-11-24 on | [Journal](Journal/Journal.md) |
 | `Plays/` | One note per play: clips, situation, status | [Plays](Plays/Plays.md) |
-| `Reference/` | How the pipeline works, the working method, the old environment, play 1's inputs | [Pipeline](Reference/pipeline.md), [Play 1's inputs](Reference/play-1-inputs.md) |
+| `Reference/` | How the pipeline works, the working method, the old environment, play 1's inputs, remote runs | [Pipeline](Reference/pipeline.md), [Play 1's inputs](Reference/play-1-inputs.md), [Remote runs](Reference/remote-runs.md) |
 | `Superpowers/` | Design specs and their implementation plans (June to August) | [Specs and plans](Superpowers/Specs-and-plans.md) |
 | `Agent-context/` | Claude's memory notes, one fact each | [Memory index](Agent-context/MEMORY.md) |
 | `Archive/` | Out-of-date notes, kept for search | [Archive](Archive/Archive.md) |

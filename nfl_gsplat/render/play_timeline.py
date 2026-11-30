@@ -21,6 +21,7 @@ from nfl_gsplat.render.depth_snap import apply_depth_reads, snap_ground
 from nfl_gsplat.render.offfield_rule import behind_the_offence, sideline_dwellers, striped_ids
 from nfl_gsplat.render import pair_rule as _pair_rule
 from nfl_gsplat.render.pair_rule import mispaired_ids
+from nfl_gsplat import settings
 from nfl_gsplat.errors import SetupError
 from nfl_gsplat.render import timeline as tlm
 
@@ -496,7 +497,7 @@ def _drop_against_facing_prior(P, poses, ground, views):
     acting on the frames only the sideline sees."""
     from nfl_gsplat.pose import action_class as _ac
 
-    model_path = Path(__file__).resolve().parents[2] / tlm.PRIOR_MODEL
+    model_path = settings.get().data_root / tlm.PRIOR_MODEL
     ball_path = P / "ball.json"
     if not model_path.exists() or not ball_path.exists():
         print(f"facing prior skipped: {'no model at ' + str(model_path) if not model_path.exists() else 'no ball.json'}")

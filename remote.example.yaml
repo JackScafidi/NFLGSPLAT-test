@@ -1,0 +1,15 @@
+# Remote runs, on the laptop. Copy to remote.yaml (git ignores it) and edit.
+# See docs/Reference/remote-runs.md. Never put a key, token or password here.
+
+# The PC's name in ~/.ssh/config.
+host: nflpc
+
+# The folder the agent owns on the PC, and any Python 3.11 there. No spaces.
+pc_root: C:/nflg
+pc_python: C:/Python311/python.exe
+
+# Where `fetch` puts results on this laptop. Relative to the repo root.
+results_dir: outputs/remote
+
+# The repository the results are published to.
+results_url: https://github.com/OWNER/REPOSITORY.git

@@ -1,6 +1,6 @@
 ---
 type: index
-updated: 2026-11-25
+updated: 2026-11-30
 ---
 
 # Journal
@@ -12,6 +12,8 @@ New note: copy [the template](../Templates/journal-entry.md).
 
 | Date | Entry |
 | --- | --- |
+| 2026-11-30 | [Remote runs: built, not yet proven on the real machines](2026-11-30-remote-runs-built.md) |
+| 2026-11-29 | [Remote runs: design and PC setup](2026-11-29-remote-runs-setup.md) |
 | 2026-11-25 | [Pipeline runner: the core](2026-11-25-pipeline-runner-core.md) |
 | 2026-11-25 | [One NumPy 2 environment: trial](2026-11-25-one-environment-trial.md) |
 | 2026-11-25 | [Settings layer](2026-11-25-settings-layer.md) |

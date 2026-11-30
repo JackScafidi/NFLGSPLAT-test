@@ -1162,7 +1162,7 @@ def drop_detour_keyframes(poses_by_pid: dict, *, detour_deg: float = None, max_r
 # the cut) -- torso steps over 20 deg 1.71 -> 1.63 %, and the receiver stays wrong at 482-490 (his 488 record
 # survives). Read at call time by the loader.
 DROP_AGAINST_PRIOR: bool = False
-PRIOR_MODEL: str = "data/models/facing_prior_bdb2023w01.pt"
+PRIOR_MODEL: str = "models/facing_prior_bdb2023w01.pt"      # under settings.data_root
 
 
 def merged_box_frames(df, *, cam: str = "sideline", h_ratio: float = MERGED_H_RATIO, w_ratio: float = MERGED_W_RATIO) -> set:
