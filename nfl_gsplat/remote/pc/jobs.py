@@ -5,6 +5,7 @@ import hashlib
 import json
 import re
 import shutil
+import subprocess
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -53,6 +54,24 @@ def listing(store: Store) -> list[dict]:
     except Busy:                                # a start is in progress: its worker may not hold the lock yet
         jobs = store.jobs()
     return jobs[::-1]
+
+
+def running(store: Store) -> str | None:
+    return next((j["id"] for j in listing(store) if j["state"] == "running"), None)
+
+
+def shutdown(store: Store, anyway: bool) -> None:
+    """Shut Windows down, with no job running or starting and nothing left to publish."""
+    with store.lock("start", wait=_START_SECONDS + 15):
+        jobs = _refresh(store)
+        if store.is_locked("gpu"):
+            raise AgentError(f"job {next((j['id'] for j in jobs if j['state'] == 'running'), 'unknown')} is running; "
+                             "the PC stays on.")
+        waiting = [j["id"] for j in jobs if j["state"] == "done" and not j["published"]]
+        if waiting and store.settings["results_url"] and not anyway:
+            raise AgentError(f"results of {waiting} are not published; the PC stays on. Run `remote publish <job>`, "
+                             "or `remote down --anyway` (they stay on the PC).")
+        subprocess.run(store.settings["shutdown_cmd"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
 
 
 def status(store: Store) -> dict:

@@ -28,6 +28,7 @@ class Transport(Protocol):
     def call(self, command: str, payload: dict | None = None) -> dict: ...
     def put(self, local: Path, remote: str) -> None: ...
     def get(self, remote: str, local: Path) -> None: ...
+    def prepare(self) -> None: ...
 
 
 # --- the agent file ---
@@ -108,6 +109,16 @@ class SshTransport:
         r = self._run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", self.cfg.host, line],
                       input=json.dumps(payload or {}).encode())
         return parse_reply(command, r)
+
+    def prepare(self) -> None:
+        """Make the agent's folder, before there is an agent."""
+        python = self.cfg.pc_python.replace("/", "\\")
+        line = python + f""" -c "import os; os.makedirs('{self.cfg.pc_root}/incoming', exist_ok=True)\""""
+        r = self._run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", self.cfg.host, line],
+                      stdin=subprocess.DEVNULL)
+        if r.returncode:
+            raise SetupError(f"could not make {self.cfg.pc_root} on the PC with {self.cfg.pc_python} "
+                             f"({r.stderr.decode(errors='replace').strip()}); check both in remote.yaml.")
 
     def _scp(self, argv: list[str], cwd: Path) -> None:
         r = self._run(["scp", "-B", "-q", "-o", "ConnectTimeout=10", *argv], cwd=cwd)

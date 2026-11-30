@@ -12,7 +12,7 @@ import sys
 import traceback
 from pathlib import Path
 
-from . import jobs, launch, publish as publishing, receive, worker
+from . import jobs, launch, outgoing, publish as publishing, receive, worker
 from .store import AgentError, Store
 
 COMMANDS = {}
@@ -92,6 +92,34 @@ def publish(store: Store, req: dict) -> dict:
         raise
     store.write_job({**job, "published": True, "publish_error": None})
     return {"commit": commit}
+
+
+@command
+def busy(store: Store, req: dict) -> dict:
+    """The running job, if any. Needs no settings, so `install` can ask."""
+    return {"job": jobs.running(store)}
+
+
+@command
+def manifest(store: Store, req: dict) -> dict:
+    return outgoing.manifest(store, req.get("job"))
+
+
+@command
+def offer(store: Store, req: dict) -> dict:
+    return outgoing.offer(store, req.get("job"), req.get("path"))
+
+
+@command
+def withdraw(store: Store, req: dict) -> dict:
+    outgoing.withdraw(store, req.get("remote"))
+    return {}
+
+
+@command
+def shutdown(store: Store, req: dict) -> dict:
+    jobs.shutdown(store, bool(req.get("anyway")))
+    return {}
 
 
 def main(argv: list[str] | None = None) -> int:

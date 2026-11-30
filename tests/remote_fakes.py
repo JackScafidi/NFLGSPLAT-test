@@ -55,6 +55,9 @@ class LocalTransport:
                            capture_output=True)
         return parse_reply(command, r)
 
+    def prepare(self) -> None:
+        (self.root / "incoming").mkdir(parents=True, exist_ok=True)
+
     def put(self, local: Path, remote: str) -> None:
         shutil.copyfile(local, self.root / check_remote(remote))
 
