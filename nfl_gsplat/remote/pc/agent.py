@@ -1,0 +1,61 @@
+"""The agent's commands: ``python agent.pyz <command>`` with JSON on stdin.
+
+The last line of stdout is one JSON object: ``{"ok": true, ...}`` with exit
+code 0, or ``{"ok": false, "error": "..."}`` with exit code 1.
+"""
+from __future__ import annotations
+
+import json
+import pkgutil
+import shutil
+import sys
+import traceback
+from pathlib import Path
+
+from .store import AgentError, Store
+
+COMMANDS = {}
+
+
+def command(fn):
+    COMMANDS[fn.__name__] = fn
+    return fn
+
+
+def version() -> str:
+    return (pkgutil.get_data(__package__, "VERSION") or b"").decode()
+
+
+@command
+def hello(store: Store, req: dict) -> dict:
+    try:
+        store.settings  # noqa: B018
+        error = None
+    except AgentError as e:
+        error = str(e)
+    return {"version": version(), "root": str(store.root), "settings_error": error,
+            "free_gb": round(shutil.disk_usage(store.root).free / 1e9, 1)}
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv if argv is None else argv
+    store = Store(Path(argv[0]).resolve().parent)
+    try:
+        name = argv[1] if len(argv) > 1 else ""
+        if name not in COMMANDS:
+            raise AgentError(f"unknown command {name!r}; the commands are {sorted(COMMANDS)}.")
+        try:
+            req = json.loads(sys.stdin.buffer.read() or b"{}")
+        except ValueError:
+            req = None
+        if not isinstance(req, dict):
+            raise AgentError("the request on stdin must be one JSON object.")
+        reply = {"ok": True, **COMMANDS[name](store, req)}
+    except AgentError as e:
+        reply = {"ok": False, "error": str(e)}
+    except Exception as e:                  # a bug: say so in one line, keep the details on the PC
+        with open(store.root / "agent-errors.log", "a", encoding="utf-8") as f:
+            f.write(traceback.format_exc() + "\n")
+        reply = {"ok": False, "error": f"the agent failed ({type(e).__name__}: {e}); see agent-errors.log on the PC."}
+    print(json.dumps(reply))
+    return 0 if reply["ok"] else 1
