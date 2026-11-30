@@ -85,9 +85,24 @@ def missing(store: Store, items: list[dict]) -> list[dict]:
 def has_snapshot(store: Store, sha) -> bool:
     if not isinstance(sha, str) or not _COMMIT.fullmatch(sha):
         raise AgentError(f"{sha!r} is not a snapshot's full hash.")
-    git_dir = store.root / "code.git"
-    return git_dir.is_dir() and git(store, git_dir, "rev-parse", "-q", "--verify",
-                                    f"refs/snapshots/{sha}^{{commit}}", check=False).returncode == 0
+    repo = store.root / "code.git"
+    if not repo.is_dir():
+        return False
+    env = {"GIT_DIR": str(repo)}                                # never a repository above it
+    ref = f"refs/snapshots/{sha}"
+    found = git(store, repo, "rev-parse", "-q", "--verify", f"{ref}^{{commit}}", check=False, env=env)
+    return (found.stdout.decode().strip() == sha                # and whole: a power cut can leave empty objects
+            and git(store, repo, "fsck", "--no-dangling", "--no-progress", ref, check=False, env=env).returncode == 0)
+
+
+def remove_tree(path: Path) -> None:
+    """Git's object files are read-only, which Windows will not delete."""
+    def writable(fn, p, _):
+        os.chmod(p, 0o700)
+        fn(p)
+
+    if path.exists():
+        shutil.rmtree(path, onerror=writable)
 
 
 def git(store: Store, cwd: Path, *args: str, check: bool = True, env: dict | None = None,
@@ -111,6 +126,8 @@ def _take(store: Store, upload, digest: str, what: str) -> Path:
     part = store.root / upload
     if not part.is_file():
         raise AgentError(f"the upload of {what} did not arrive; run again.")
+    with open(part, "rb+") as f:
+        os.fsync(f.fileno())                                    # on the disk before its hash is remembered
     if sha256_file(part) != digest:
         part.unlink()
         raise AgentError(f"the upload of {what} does not match its hash (cut short, or the file changed while "
@@ -155,16 +172,34 @@ def accept_bundle(store: Store, upload, sha, digest) -> None:
     has_snapshot(store, sha)
     part = _take(store, upload, digest, f"snapshot {sha}")
     try:
-        repo = store.root / "code.git"
-        if not repo.is_dir():
-            repo.mkdir(parents=True)
-            git(store, repo, "init", "-q", "--bare")
-        ref = f"refs/snapshots/{sha}"
-        git(store, repo, "fetch", "-q", "--no-tags", str(part), f"{ref}:{ref}", check=False)
-        if git(store, repo, "rev-parse", "-q", "--verify", ref, check=False).stdout.decode().strip() != sha:
-            raise AgentError(f"the upload does not hold snapshot {sha}; run again.")
+        repo, ref = store.root / "code.git", f"refs/snapshots/{sha}"
+        for attempt in range(2):
+            if attempt:                                         # damaged: the bundle holds the whole history
+                remove_tree(repo)
+            repo.mkdir(parents=True, exist_ok=True)
+            env = {"GIT_DIR": str(repo)}
+            git(store, repo, "init", "-q", "--bare", check=False, env=env)
+            git(store, repo, "fetch", "-q", "--no-tags", str(part), f"+{ref}:{ref}", check=False, env=env)
+            if has_snapshot(store, sha):
+                return
+        raise AgentError(f"the upload does not hold snapshot {sha}; run again.")
     finally:
         part.unlink(missing_ok=True)
+
+
+def set_aside(store: Store, listing: list[dict], items: list[dict]) -> None:
+    """Inputs the laptop no longer has must not be read: they are moved, not deleted."""
+    keep = {(i["root"], i["path"]) for i in items}
+    for row in listing:
+        root, pattern = row.get("root"), row.get("glob")
+        plain(pattern.replace("*", "x") if isinstance(pattern, str) else None)
+        if root not in ("data_root", "third_party"):            # the checkout's weights also download themselves
+            continue
+        base = Path(store.settings[root])
+        for f in sorted(base.glob(pattern)):
+            parts = f.relative_to(base).parts
+            if f.is_file() and not {".git", "__pycache__", ".gitkeep"} & set(parts) and (root, "/".join(parts)) not in keep:
+                place(f, store.root / "replaced" / sha256_file(f) / f.name)
 
 
 def tidy(store: Store) -> None:

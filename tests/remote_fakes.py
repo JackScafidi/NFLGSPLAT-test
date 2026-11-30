@@ -160,8 +160,8 @@ class FakeRun:
     def fail(self, stage): (self.game / f"fail_{stage}").touch()
     def unfail(self, stage): (self.game / f"fail_{stage}").unlink()
 
-    def play(self, from_paint: bool = True, options: dict | None = None) -> Play:
-        return Play("fake-play", "g", "play_001", "s.mp4", "e 1.mp4", 24, from_paint,
+    def play(self, options: dict | None = None) -> Play:
+        return Play("fake-play", "g", "play_001", "s.mp4", "e 1.mp4", 24, True,
                     {"RED": "KC"} if options is None else options)
 
     def request(self, again: bool = False, shutdown_after: bool = False, **play) -> dict:
@@ -173,13 +173,13 @@ class FakeRun:
         return {"play": self.play(**play).as_dict(), "snapshot": snap.sha, "base": snap.base,
                 "changed": list(snap.changed), "inputs": [asdict(i) for i in items],
                 "attachments": [asdict(a) for a in snap.attachments], "patch": sn.patch(self.repo, snap),
-                "again": again, "shutdown_after": shutdown_after}
+                "listing": inp.globs(self.listing), "again": again, "shutdown_after": shutdown_after}
 
     def start(self, **kw) -> str:
         if self.pc.is_locked("gpu"):                # inputs are not sent under a running job; ask to start anyway
             snap = sn.make(self.repo)
             return self.t.call("start", {"play": self.play().as_dict(), "snapshot": snap.sha, "base": snap.base,
-                                         "changed": [], "inputs": [], "attachments": [], "patch": "",
+                                         "changed": [], "inputs": [], "attachments": [], "patch": "", "listing": [],
                                          "again": True, "shutdown_after": False})["job"]
         return self.t.call("start", self.request(**kw))["job"]
 

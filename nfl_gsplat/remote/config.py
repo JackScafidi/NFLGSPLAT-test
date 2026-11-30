@@ -8,7 +8,7 @@ from pathlib import Path
 import yaml
 
 from nfl_gsplat.errors import SetupError
-from nfl_gsplat.remote.pc.jobs import PLAY_OPTIONS
+from nfl_gsplat.remote.pc.jobs import PLAY_OPTIONS, REFUSED
 from nfl_gsplat.settings import REPO_ROOT
 
 REMOTE_YAML = REPO_ROOT / "remote.yaml"
@@ -37,7 +37,7 @@ class Play:
     sideline: str
     endzone: str
     los_yards: float
-    from_paint: bool = False
+    from_paint: bool = True
     options: dict[str, str] = field(default_factory=dict)
 
     def as_dict(self) -> dict:
@@ -79,15 +79,27 @@ def load_play(name: str, folder: Path = PLAYS) -> Play:
         raise SetupError(f"no play called {name!r} in {folder}; the plays are {known}.")
     data = _mapping(path, {"game", "play", "sideline", "endzone", "los_yards"}, {"from_paint", "options"})
     for key, ok in (("game", _FOLDER), ("play", _FOLDER), ("sideline", _CLIP), ("endzone", _CLIP)):
-        if not ok.fullmatch(str(data[key])) or str(data[key]) in (".", ".."):
+        if not isinstance(data[key], str):
+            raise SetupError(f"{path}: {key} = {data[key]!r} is not text to YAML; quote it: '...'.")
+        if not ok.fullmatch(data[key]) or data[key] in (".", ".."):
             raise SetupError(f"{path}: {key} = {data[key]!r} must be a plain name, with no folder in it.")
     los = data["los_yards"]
     if isinstance(los, bool) or not isinstance(los, (int, float)):
         raise SetupError(f"{path}: los_yards = {los!r} must be a number.")
+    from_paint = data.get("from_paint", True)
+    if not isinstance(from_paint, bool):
+        raise SetupError(f"{path}: from_paint = {from_paint!r} must be true or false, unquoted.")
     options = data.get("options") or {}
+    if not isinstance(options, dict):
+        raise SetupError(f"{path}: options must be a mapping of OPTION: value.")
+    for why in [REFUSED["from_paint"]] * (not from_paint) + [REFUSED[k] for k in sorted(options) if k in REFUSED]:
+        raise SetupError(f"{path}: {why}")
     unknown = sorted(str(k) for k in set(options) - PLAY_OPTIONS)
     if unknown:
         raise SetupError(f"{path} has unknown options {unknown}; the known ones are {sorted(PLAY_OPTIONS)}.")
+    for k, v in options.items():
+        if isinstance(v, bool) or not isinstance(v, (str, int, float)):
+            raise SetupError(f"{path}: option {k} = {v!r} is not text or a number to YAML; quote it: '...'.")
     return Play(name=name, game=str(data["game"]), play=str(data["play"]), sideline=str(data["sideline"]),
-                endzone=str(data["endzone"]), los_yards=los, from_paint=bool(data.get("from_paint", False)),
+                endzone=str(data["endzone"]), los_yards=los, from_paint=from_paint,
                 options={str(k): str(v) for k, v in options.items()})

@@ -11,8 +11,8 @@ import traceback
 from pathlib import Path
 
 from . import launch, publish, results
-from .jobs import PLAY_OPTIONS, now
-from .receive import git
+from .jobs import PLAY_OPTIONS, REFUSED, now
+from .receive import git, remove_tree, sha256_file
 from .store import AgentError, Store, read_json, write_json
 
 PIPELINE = "scripts/pipeline_play.sh"
@@ -35,16 +35,28 @@ def checkout(store: Store, job: dict) -> Path:
     """The one run checkout, at the job's snapshot, with its attachments."""
     tree = store.root / "checkout"
     tree.mkdir(parents=True, exist_ok=True)
-    if not (tree / ".git").is_dir():
-        git(store, tree, "init", "-q")
-        git(store, tree, "config", "core.longpaths", "true")
     placed = store.root / "placed.json"
-    for rel in read_json(placed) if placed.is_file() else []:
-        (tree / rel).unlink(missing_ok=True)
-    sha = job["snapshot"]
-    git(store, tree, "fetch", "-q", "--no-tags", str(store.root / "code.git"), f"refs/snapshots/{sha}")
-    git(store, tree, "checkout", "-q", "--detach", "--force", sha)
-    git(store, tree, "clean", "-fdq")                           # not -x: downloaded weights are ignored files
+    with contextlib.suppress(OSError, ValueError):              # absent, or cut short by a power cut
+        for rel in read_json(placed):
+            (tree / rel).unlink(missing_ok=True)
+    sha, git_dir = job["snapshot"], tree / ".git"
+    # Named outright: with a broken .git, Git would climb to a repository above and reset that one.
+    env = {"GIT_DIR": str(git_dir), "GIT_WORK_TREE": str(tree)}
+
+    def update() -> None:
+        (git_dir / "index.lock").unlink(missing_ok=True)        # ours alone: the gpu lock is held
+        if not git_dir.is_dir():
+            git(store, tree, "init", "-q", env=env)
+            git(store, tree, "config", "core.longpaths", "true", env=env)
+        git(store, tree, "fetch", "-q", "--no-tags", str(store.root / "code.git"), f"refs/snapshots/{sha}", env=env)
+        git(store, tree, "checkout", "-q", "--detach", "--force", sha, env=env)
+        git(store, tree, "clean", "-fdq", env=env)              # not -x: downloaded weights are ignored files
+
+    try:
+        update()
+    except AgentError:                                          # damaged by a power cut: rebuild it, once
+        remove_tree(git_dir)
+        update()
     write_json(placed, [a["path"] for a in job["attachments"]])
     for a in job["attachments"]:
         dst = tree / a["path"]
@@ -53,11 +65,33 @@ def checkout(store: Store, job: dict) -> Path:
     return tree
 
 
+_PNG_START, _PNG_END = b"\x89PNG\r\n\x1a\n", b"\x00\x00\x00\x00IEND\xaeB`\x82"
+
+
+def _whole_png(path: Path) -> bool:
+    data = path.read_bytes()
+    return data.startswith(_PNG_START) and data.endswith(_PNG_END)
+
+
+def mend(job: dict) -> None:
+    """Before resuming: drop what the script and 05k would take as finished but
+    a power cut or a stop left half written. Both make them again."""
+    run, play = Path(job["run_dir"]), job["play"]
+    want = {i["path"]: i["sha256"] for i in job["inputs"] if i["root"] == "data_root"}
+    for copy, clip in (("sideline.mp4", play["sideline"]), ("endzone.mp4", play["endzone"])):
+        p = run / copy
+        if p.is_file() and sha256_file(p) != want.get(f"all22/{play['game']}/{clip}"):
+            p.unlink()
+    for p in (run / "render_hifi").glob("frame_*.png"):
+        if not _whole_png(p):
+            p.unlink()
+
+
 def environment(store: Store, job: dict) -> dict:
     """The PC's own settings and the play's options; nothing inherited stands in for them."""
     s = store.settings
     keep = {k: v for k, v in os.environ.items()
-            if k not in PLAY_OPTIONS and not k.startswith(("NFLG_", "GIT_", "PYTHONPATH", "PYTHONHOME"))}
+            if k not in PLAY_OPTIONS and k not in REFUSED and not k.startswith(("NFLG_", "GIT_", "PYTHONPATH", "PYTHONHOME"))}
     return {**keep, "NFLG_DATA_ROOT": s["data_root"], "NFLG_THIRD_PARTY": s["third_party"],
             "NFLG_PY_NFLGSPLAT": s["python_nflgsplat"], "NFLG_PY_SMPLX": s["python_smplx"],
             "NFLG_DIAG_DIR": str(store.job_dir(job["id"]) / "diag"), **job["play"]["options"]}
@@ -153,6 +187,7 @@ class Worker:
     def body(self) -> None:
         tree = checkout(self.store, self.job)
         self.run_dir.mkdir(parents=True, exist_ok=True)
+        mend(self.job)
         (self.dir / "diag").mkdir(parents=True, exist_ok=True)
         env = environment(self.store, self.job)
         self.pipeline(tree, env)

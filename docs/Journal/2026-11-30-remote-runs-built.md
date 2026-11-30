@@ -23,6 +23,21 @@ date: 2026-11-30
   two gaps got new tests, and now all eight are caught.
 - The agent's command lines ran through `cmd.exe` on the PC, as its SSH server
   runs them.
+- A fresh review of the whole branch found no way for footage to be published,
+  and seven important problems. Those, and one minor one (the last), are now
+  fixed, with tests that failed first:
+  - a power cut could leave the PC's checkout or code storage unusable;
+  - resuming trusted a half-copied clip or a half-written frame;
+  - required inputs could be satisfied by the wrong files (`.gitkeep`);
+  - unquoted YAML words such as `NO` became `False`;
+  - `from_paint: false` and `SEED_FROM` cannot work remotely and are now refused;
+  - an input removed on the laptop stayed in effect on the PC;
+  - received files are now on the disk before their hash is remembered.
+- After the fixes: 1917 passed, 20 skipped on Windows; 335 remote tests passed
+  on Linux. The power-cut and removed-input fixes were each broken on purpose, and a
+  test caught each.
+- From the laptop, `ssh nflpc nvidia-smi` worked, with the key (the PC's SSH log
+  shows `Accepted publickey`). Someone was logged in to the PC at the time.
 
 ## What it means
 

@@ -139,7 +139,7 @@ def run(c: Context, a) -> int:
     r = c.transport.call("start", {
         "play": play.as_dict(), "snapshot": snap.sha, "base": snap.base, "changed": list(snap.changed),
         "inputs": [asdict(i) for i in items], "attachments": [asdict(x) for x in snap.attachments],
-        "patch": sn.patch(c.repo, snap), "again": a.again, "shutdown_after": a.shutdown_after})
+        "listing": inp.globs(c.listing), "patch": sn.patch(c.repo, snap), "again": a.again, "shutdown_after": a.shutdown_after})
     print(f"Job:       {r['job']} is running on the PC{' (resumed)' if r['resumed'] else ''}")
     print("The laptop can disconnect now. `remote status` shows where it is.")
     return 0

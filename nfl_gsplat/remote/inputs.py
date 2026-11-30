@@ -22,7 +22,7 @@ from nfl_gsplat.remote.transport import Transport
 from nfl_gsplat.settings import REPO_ROOT, Settings
 
 LISTING = REPO_ROOT / "configs" / "remote_inputs.yaml"
-_SKIP = {".git", "__pycache__"}
+_SKIP = {".git", "__pycache__", ".gitkeep"}
 _CHECKLIST = "docs/Reference/play-1-inputs.md"
 
 
@@ -75,11 +75,12 @@ def collect(play: Play, snap: sn.Snapshot, settings: Settings, repo: Path, listi
             cache: Path | None = None) -> list[Item]:
     """Every file the run reads, with its hash. Stops, naming each one, if a required file is missing."""
     hashes = _Hashes(cache or settings.data_root / ".remote-hash-cache.json")
-    found: list[Item] = []
+    found: dict[tuple[str, str], Item] = {}
     missing: list[str] = []
 
     def add(root: str, rel: str, file: Path) -> None:
-        found.append(Item(root, rel, hashes(file), file.stat().st_size))
+        if (root, rel) not in found:                # a file can match more than one row
+            found[root, rel] = Item(root, rel, hashes(file), file.stat().st_size)
 
     for clip in (play.sideline, play.endzone):
         rel = f"all22/{play.game}/{clip}"
@@ -100,7 +101,7 @@ def collect(play: Play, snap: sn.Snapshot, settings: Settings, repo: Path, listi
     if missing:
         raise SetupError(f"these inputs are not on this machine, so nothing was sent: {missing}. See {_CHECKLIST}.")
     hashes.save()
-    return found + [Item("files", a.path, a.sha256, a.size) for a in snap.attachments]
+    return [*found.values()] + [Item("files", a.path, a.sha256, a.size) for a in snap.attachments]
 
 
 def _upload(t: Transport, local: Path, accept: str, payload: dict) -> None:
@@ -129,3 +130,8 @@ def send_bundle(t: Transport, repo: Path, snap: sn.Snapshot) -> bool:
         sn.bundle(repo, snap, file)
         _upload(t, file, "accept_bundle", {"sha": snap.sha, "sha256": sha256_file(file)})
     return True
+
+
+def globs(listing: Path = LISTING) -> list[dict]:
+    """The listing's patterns, so the PC can set aside inputs the laptop no longer has."""
+    return [{"root": r["root"], "glob": r["glob"]} for r in yaml.safe_load(Path(listing).read_text(encoding="utf-8"))]

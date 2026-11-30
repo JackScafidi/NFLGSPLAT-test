@@ -82,9 +82,8 @@ def push(store: Store, job: dict, files: dict[str, bytes | Path]) -> str:
         _check(store, job, name, data)
     url, env = remote(store)
     repo = store.root / "publish.git"
-    if not repo.is_dir():
-        repo.mkdir(parents=True)
-        git(store, repo, "init", "-q", "--bare")
+    repo.mkdir(parents=True, exist_ok=True)
+    git(store, repo, "init", "-q", "--bare", env={"GIT_DIR": str(repo)})        # harmless again; mends a half-made one
     blobs = []
     for name, data in sorted(files.items()):
         stdin = data.read_bytes() if isinstance(data, Path) else data

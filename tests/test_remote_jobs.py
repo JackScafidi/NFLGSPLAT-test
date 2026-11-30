@@ -72,9 +72,17 @@ def test_a_job_runs_the_snapshots_code_with_the_pc_settings(run, pc, t, monkeypa
 
 
 def test_fresh_is_never_passed(run):
-    job = run.finish(run.start(from_paint=False))
+    job = run.finish(run.start())
     assert "--fresh" not in (Path(job["run_dir"]) / "args.txt").read_text()
-    assert (Path(job["run_dir"]) / "args.txt").read_text().splitlines()[-1] == "24"
+
+
+@pytest.mark.parametrize("change, named", [({"from_paint": False}, "from_paint"), ({"options": {"SEED_FROM": "x"}}, "SEED_FROM"),
+                                           ({"options": {"RED": False}}, "RED")])
+def test_what_cannot_work_remotely_is_refused_on_the_pc_too(run, t, change, named):
+    req = run.request()
+    req["play"].update(change)
+    with pytest.raises(SetupError, match=named):
+        t.call("start", req)
 
 
 def test_start_returns_only_once_the_worker_is_live(run, pc):
@@ -148,8 +156,7 @@ def test_a_killed_worker_reads_interrupted_and_the_same_run_resumes(run, pc, t):
     job = run.finish(r["job"])
     assert job["state"] == "done" and job["resumes"] == first
     assert job["run_dir"] == pc.read_job(first)["run_dir"]
-    assert (Path(job["run_dir"]) / "ran.txt").read_text().split() == ["one", "two", "hifi"] or \
-           (Path(job["run_dir"]) / "ran.txt").read_text().split() == ["one", "two", "two", "hifi"]
+    assert (Path(job["run_dir"]) / "ran.txt").read_text().split() == ["one", "two", "two", "hifi"]
 
 
 def test_a_dead_workers_pipeline_does_not_run_on(run, pc):
@@ -338,3 +345,160 @@ def test_an_attachment_the_next_snapshot_ignores_is_still_removed(run, pc):
     run.edit(".gitignore", "*.pt\nart/\n")          # `git clean` leaves ignored files
     run.finish(run.start())
     assert not (pc.root / "checkout/art/pic.png").exists()
+
+
+# --- after a power cut ---
+
+def _break(path, how):
+    if how == "lock":
+        (path / "index.lock").touch()
+    elif how == "empty index":
+        (path / "index").write_bytes(b"")
+    elif how == "zeroed index":
+        (path / "index").write_bytes(bytes((path / "index").stat().st_size))
+    elif how == "empty HEAD":
+        (path / "HEAD").write_bytes(b"")
+
+
+@pytest.mark.parametrize("how", ["lock", "empty index", "zeroed index", "empty HEAD"])
+def test_a_checkout_damaged_by_a_power_cut_is_rebuilt(run, pc, how):
+    run.finish(run.start())
+    weights = pc.root / "checkout" / "yolov8m.pt"
+    weights.write_bytes(b"downloaded")
+    _break(pc.root / "checkout" / ".git", how)
+    run.edit("label.txt", "next\n")
+    job = run.finish(run.start())
+    assert job["state"] == "done", job["error"]
+    assert (Path(job["run_dir"]) / "label.txt").read_text() == "next\n"
+    assert weights.read_bytes() == b"downloaded"
+
+
+@pytest.mark.parametrize("damage", ["empty folder", "empty HEAD", "empty objects"])
+def test_damaged_code_storage_is_rebuilt(run, pc, damage):
+    import shutil
+    run.finish(run.start())
+    code = pc.root / "code.git"
+    if damage == "empty folder":
+        inp_rm(code)
+        code.mkdir()
+    elif damage == "empty HEAD":
+        (code / "HEAD").write_bytes(b"")
+    else:
+        shutil.copytree(code / "objects", pc.root / "spare")
+        for f in (code / "objects").rglob("*"):
+            if f.is_file():
+                f.chmod(0o666)
+                f.write_bytes(b"")
+    run.edit("label.txt", "next\n")
+    job = run.finish(run.start())
+    assert job["state"] == "done", job["error"]
+
+
+def inp_rm(path):
+    from nfl_gsplat.remote.pc.receive import remove_tree
+    remove_tree(path)
+
+
+def test_a_damaged_list_of_attachments_does_not_stop_the_next_job(run, pc):
+    run.finish(run.start())
+    (pc.root / "placed.json").write_bytes(b"")
+    run.edit("label.txt", "next\n")
+    assert run.finish(run.start())["state"] == "done"
+
+
+def test_git_never_acts_on_a_repository_above_the_checkout(run, pc):
+    """A broken .git must not make Git climb to another repository and reset that."""
+    import subprocess
+    above = pc.root
+    subprocess.run(["git", "init", "-q"], cwd=above, check=True)
+    (above / "theirs.txt").write_text("keep me")
+    run.finish(run.start())
+    (above / "checkout" / ".git" / "HEAD").write_bytes(b"")
+    run.edit("label.txt", "next\n")
+    assert run.finish(run.start())["state"] == "done"
+    assert (above / "theirs.txt").read_text() == "keep me" and (above / "pc.json").exists()
+
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"data" + b"\x00\x00\x00\x00IEND\xaeB`\x82"
+
+
+def test_resuming_drops_damaged_clips_and_frames_and_keeps_good_ones(run, pc, t):
+    run.hold("two")
+    first = run.start()
+    wait_for(lambda: "one" in pc.read_job(first)["stages"])
+    d = Path(pc.read_job(first)["run_dir"])
+    (d / "sideline.mp4").write_bytes(b"si")                     # cut short
+    (d / "endzone.mp4").write_bytes(b"end")                     # whole
+    frames = d / "render_hifi"
+    frames.mkdir()
+    for name, data in (("frame_00001.png", PNG), ("frame_00002.png", PNG[:-6]), ("frame_00003.png", bytes(len(PNG))),
+                       ("frame_00004.png", b"")):
+        (frames / name).write_bytes(data)
+    kill_worker(pc.read_job(first))
+    wait_for(lambda: not pc.is_locked("gpu"))
+    run.hold("hifi")
+    run.release("two")
+    second = run.start()
+    wait_for(lambda: "two" in pc.read_job(second)["stages"])
+    assert not (d / "sideline.mp4").exists() and (d / "endzone.mp4").read_bytes() == b"end"
+    assert [p.name for p in sorted(frames.iterdir())] == ["frame_00001.png"]
+    run.release("hifi")
+    assert run.finish(second)["state"] == "done"
+
+
+def test_received_files_reach_the_disk_before_they_are_trusted(pc, monkeypatch):
+    from nfl_gsplat.remote.pc import receive
+    part = pc.root / "incoming" / "u.part"
+    part.write_bytes(b"x")
+    synced = []
+    monkeypatch.setattr(receive.os, "fsync", lambda fd: synced.append(fd))
+    receive._take(pc, "incoming/u.part", receive.sha256_file(part), "x")
+    assert synced
+
+
+# --- inputs the laptop no longer has (I7) ---
+
+def test_an_input_removed_on_the_laptop_is_set_aside_on_the_pc(run, pc):
+    run.listing.write_text('[{root: data_root, glob: "models/**/*", required: false}]')
+    run.put_input("models/prior.pt", b"prior")
+    run.put_input("models/kept.pt", b"kept")
+    run.finish(run.start())
+    data = Path(pc.settings["data_root"])
+    assert (data / "models/prior.pt").exists()
+    (run.data / "models/prior.pt").unlink()
+    job = run.finish(run.start())
+    assert job["state"] == "done"
+    assert not (data / "models/prior.pt").exists() and (data / "models/kept.pt").exists()
+    kept = list((pc.root / "replaced").rglob("prior.pt"))
+    assert len(kept) == 1 and kept[0].read_bytes() == b"prior"
+
+
+def test_only_listed_inputs_are_set_aside(run, pc):
+    run.listing.write_text('[{root: data_root, glob: "models/**/*", required: false}]')
+    data = Path(pc.settings["data_root"])
+    other = data / "all22/other_game/clip.mp4"
+    other.parent.mkdir(parents=True)
+    other.write_bytes(b"clip")
+    run.finish(run.start())
+    assert other.exists()
+
+
+@pytest.mark.parametrize("glob", ["../**/*", "/x/*", "C:/x/*", "a/../../*"])
+def test_a_listing_cannot_reach_outside_its_folder(run, t, glob):
+    req = run.request()
+    req["listing"] = [{"root": "data_root", "glob": glob}]
+    with pytest.raises(SetupError, match="plain"):
+        t.call("start", req)
+
+
+def test_a_snapshot_with_one_damaged_file_is_sent_again(run, pc, t):
+    run.request()
+    pack = next((pc.root / "code.git" / "objects").rglob("*.pack"))
+    data = bytearray(pack.read_bytes())
+    data[-30] ^= 0xFF                               # inside the last object; the commit itself still reads
+    pack.chmod(0o666)
+    pack.write_bytes(bytes(data))
+    snap = sn.make(run.repo)
+    assert t.call("missing", {"items": [], "snapshot": snap.sha})["snapshot"] is False
+    assert inp.send_bundle(t, run.repo, snap) is True
+    assert t.call("missing", {"items": [], "snapshot": snap.sha})["snapshot"] is True

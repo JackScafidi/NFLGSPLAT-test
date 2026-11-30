@@ -43,6 +43,10 @@ class Laptop:
         put(self.data / "body_models/smplx/SMPLX_NEUTRAL.npz", b"smplx")
         put(self.data / "body_models/vposer/V02_05/snapshots/a.ckpt", b"vposer")
         put(self.data / "rosters/2024/rosters.parquet", b"roster")
+        put(self.data / "rosters/2024/roster_weekly.parquet", b"weekly")
+        put(self.data / "rosters/.gitkeep", b"")
+        put(self.third / "SMPLest-X/pretrained_models/smplest_x_h/smplest_x_h.pth.tar", b"weights")
+        put(self.third / "SMPLest-X/pretrained_models/smplest_x_h/config_base.py", b"config")
         put(self.third / "SMPLest-X/main/inference.py", b"code")
         put(self.third / "SMPLest-X/.git/HEAD", b"ref")
         put(self.repo / "yolov8m.pt", b"weights")
@@ -75,7 +79,9 @@ def test_collect_lists_everything_a_run_reads(laptop):
         ("data_root", "all22/g/s.mp4"), ("data_root", "all22/g/e 1.mp4"),
         ("data_root", "body_models/smplx/SMPLX_NEUTRAL.npz"),
         ("data_root", "body_models/vposer/V02_05/snapshots/a.ckpt"), ("data_root", "rosters/2024/rosters.parquet"),
-        ("third_party", "SMPLest-X/main/inference.py"), ("checkout", "yolov8m.pt")}
+        ("data_root", "rosters/2024/roster_weekly.parquet"), ("third_party", "SMPLest-X/main/inference.py"),
+        ("third_party", "SMPLest-X/pretrained_models/smplest_x_h/smplest_x_h.pth.tar"),
+        ("third_party", "SMPLest-X/pretrained_models/smplest_x_h/config_base.py"), ("checkout", "yolov8m.pt")}
     assert got["data_root", "all22/g/s.mp4"] == (sha(b"side"), 4)
 
 
@@ -99,7 +105,7 @@ def test_missing_required_inputs_are_all_named_before_anything_is_sent(laptop):
 
 def test_only_missing_or_different_files_are_sent(laptop, pc, t):
     items = laptop.collect()
-    assert laptop.send(t, items) == len(items) == 7
+    assert laptop.send(t, items) == len(items) == 10
     assert laptop.send(t, items) == 0
     data = Path(pc.settings["data_root"])
     assert (data / "all22/g/e 1.mp4").read_bytes() == b"end"
@@ -198,7 +204,7 @@ def test_hashes_are_cached_by_size_and_mtime(laptop, monkeypatch):
 
 def test_a_broken_cache_file_is_rebuilt(laptop):
     laptop.cache.write_text("{not json")
-    assert len(laptop.collect()) == 7
+    assert len(laptop.collect()) == 10
 
 
 def test_the_input_list_is_well_formed():
@@ -253,3 +259,21 @@ def test_a_bundle_holding_another_snapshot_is_refused(code, pc, t, tmp_path):
 def test_a_snapshot_name_must_be_a_full_hash(t, bad):
     with pytest.raises(SetupError, match="snapshot"):
         t.call("missing", {"items": [], "snapshot": bad})
+
+
+@pytest.mark.parametrize("file", ["data/body_models/smplx/SMPLX_NEUTRAL.npz", "data/rosters/2024/rosters.parquet",
+                                  "data/rosters/2024/roster_weekly.parquet",
+                                  "third/SMPLest-X/main/inference.py",
+                                  "third/SMPLest-X/pretrained_models/smplest_x_h/smplest_x_h.pth.tar",
+                                  "third/SMPLest-X/pretrained_models/smplest_x_h/config_base.py"])
+def test_each_file_the_pipeline_loads_is_required_by_name(laptop, file):
+    (laptop.data.parent / file).unlink()
+    put(laptop.data / "body_models/smplx/SMPLX_MALE.npz")           # near misses do not count
+    put(laptop.third / "SMPLest-X/README.md")
+    with pytest.raises(SetupError, match=Path(file).name.replace(".", r"\.")):
+        laptop.collect()
+
+
+def test_a_file_listed_twice_is_sent_once(laptop):
+    items = laptop.collect()
+    assert len({(i.root, i.path) for i in items}) == len(items)

@@ -14,8 +14,14 @@ from . import launch, receive
 from .store import AgentError, Busy, Store
 
 PLAY_OPTIONS = frozenset(
-    "RED WHITE OFFENCE SEED_FROM GRID_PX KICKING ENDZONE_WEIGHT ONE_VIEW ENDZONE_TRACK CUT_TO_FRAME "
+    "RED WHITE OFFENCE GRID_PX KICKING ENDZONE_WEIGHT ONE_VIEW ENDZONE_TRACK CUT_TO_FRAME "
     "PAIR_ADDITIONS_ONLY FUSE FIT REFIT_EZ RENDER_ABS GAIT LIVE_LO END_LIVE".split())   # scripts/pipeline_play.sh
+
+# What the script takes but a remote run cannot, and why.
+REFUSED = {
+    "from_paint": "from_paint: false needs a reconstruction in the diagnostics folder, and every remote job has a new one.",
+    "SEED_FROM": "SEED_FROM is not supported in remote runs: the folder it names is not one of the run's recorded inputs.",
+}
 
 _FOLDER = re.compile(r"[A-Za-z0-9_-]+")
 _START_SECONDS = 30
@@ -103,9 +109,17 @@ def _check_play(play: dict) -> None:
     for key in ("sideline", "endzone"):
         if "/" in receive.plain(play.get(key)):
             raise AgentError(f"the play's {key} is not a plain name: {play[key]!r}.")
-    unknown = sorted(set(play.get("options") or {}) - PLAY_OPTIONS)
+    options = play.get("options") or {}
+    if play.get("from_paint") is not True:
+        raise AgentError(REFUSED["from_paint"])
+    if "SEED_FROM" in options:
+        raise AgentError(REFUSED["SEED_FROM"])
+    unknown = sorted(set(options) - PLAY_OPTIONS)
     if unknown:
         raise AgentError(f"unknown play options {unknown}.")
+    bad = sorted(k for k, v in options.items() if not isinstance(v, str))
+    if bad:
+        raise AgentError(f"play options {bad} must be text.")
 
 
 def _check_machine(store: Store) -> None:
@@ -163,6 +177,7 @@ def start(store: Store, req: dict) -> dict:
             raise AgentError(f"these inputs are not on the PC as the laptop has them: {absent}; run again.")
         for a in req["attachments"]:
             receive.plain(a["path"])
+        receive.set_aside(store, req["listing"], req["inputs"])
         folder, key, resumed = _run_dir(store, req, jobs)
         job = {"id": _new_id(store, req["snapshot"]), "state": "running", "stage": None, "stages": [],
                "play": req["play"], "snapshot": req["snapshot"], "base": req["base"], "changed": req["changed"],

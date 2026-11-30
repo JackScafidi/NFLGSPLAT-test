@@ -31,7 +31,8 @@ python -m nfl_gsplat.remote --help
 | `down` | Shuts Windows down. Give it another minute, then switch the plug off |
 | `install` | Puts this code's agent on the PC. Needed after any change to `nfl_gsplat/remote/pc/` |
 
-A play is a file in `configs/plays/`. What else a run reads is in
+A play is a file in `configs/plays/`. Quote words YAML reads as true or false,
+such as `'NO'` for New Orleans. What else a run reads is in
 `configs/remote_inputs.yaml`; the laptop holds the master copies
 ([play 1's inputs](play-1-inputs.md)).
 
@@ -132,6 +133,28 @@ Record each in the journal. Any failure: no result counts; stop and fix it.
   start and again mid-run (12 runs). Every job ends done and published
 - [ ] Power cut during a fake job: it reads `interrupted`, and the same `run`
   finishes it
+
+## Known gaps
+
+From the review on 2026-11-30, all minor and not fixed yet:
+
+- Uploads can replace a shared input in the moment between a start's check and
+  its worker taking over.
+- One unreadable `job.json` breaks `status`, `run`, `stop` and `down`.
+- `LIVE_LO` with `END_LIVE` crashes 07l (older than this), so the measures read
+  `missing`.
+- Secret checks cover changed files by name, not folders or the listed inputs.
+- `ssh` and `scp` can hang if the laptop drops mid-command. Add
+  `ServerAliveInterval` to the laptop's SSH config.
+- Each file is its own `scp`, so the first send of SMPLest-X is slow.
+- A worker that fails before it starts its job leaves nothing in
+  `agent-errors.log`.
+- During the last publish, `down` and `stop` give confusing answers.
+- An interrupted job's page says `running` until it is resumed or published.
+- A resumed run's earlier diagnostics stay with the earlier job.
+- `logs > file` can fail on characters the console encoding lacks.
+- Changing the PC's Python environment does not start a new run folder. Use
+  `--again`.
 
 ## Related
 
