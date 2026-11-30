@@ -3,8 +3,8 @@
 - job: 20261130-174042-4744b80
 - play: gate-fake-connected
 - state: running
-- stage: one
-- stages done: 1
+- stage: two
+- stages done: 2
 - started: 2026-11-30T17:40:42Z
 - base: c5719d7fb5efb50ef258a587f206c1d8ee2e59c6
 - edited files: 0
