@@ -29,6 +29,7 @@ python -m nfl_gsplat.remote --help
 | `stop` | Stops the job; the same `run` resumes it |
 | `publish [job]` | Publishes again after a failed push |
 | `down` | Shuts Windows down. Give it another minute, then switch the plug off |
+| `gate run <fake or gpu> <case>`, `gate check` | The disconnect tests (below) |
 | `install` | Puts this code's agent on the PC. Needed after any change to `nfl_gsplat/remote/pc/` |
 
 A play is a file in `configs/plays/`. Quote words YAML reads as true or false,
@@ -116,7 +117,8 @@ ssh-keygen -lf C:\nflg\known_hosts
 
 - BIOS: *Restore on AC/Power Loss* set to *Power On*. Fast Startup off.
 - Keep the plug out of Alexa groups and "turn everything off" routines.
-- Leave auto-login off unless the GPU check below needs it.
+- The owner turned on auto sign-in (2026-11-30). Anyone who starts the PC gets a
+  signed-in desktop.
 
 ## Checks on the real machines
 
@@ -124,16 +126,36 @@ Record each in the journal. Any failure: no result counts; stop and fix it.
 
 - [x] `ssh nflpc` from the laptop with the key (2026-11-30)
 - [x] SSH password login turned off (2026-11-30)
-- [ ] `ssh nflpc` again, now that only keys are accepted
+- [x] `ssh nflpc` again, now that only keys are accepted (2026-11-30)
+- [x] The PC boots from the plug and signs itself in; the laptop then reaches
+  the GPU (owner's report, 2026-11-30)
 - [ ] `install`, then a 50 MB file sent and fetched with equal hashes
-- [ ] After a restart with nobody logged in: a PyTorch CUDA job the agent
-  started sees the GPU
+- [ ] A PyTorch CUDA job started over SSH sees the GPU. (The owner chose auto
+  sign-in, so it no longer has to work with nobody signed in.)
 - [ ] The deploy key pushes a `results/` branch and is refused on `main`
-- [ ] The disconnect gate: a fake job, then a GPU job, each with the log window
-  closed, the laptop's network off, and the laptop shut down, just after the
-  start and again mid-run (12 runs). Every job ends done and published
-- [ ] Power cut during a fake job: it reads `interrupted`, and the same `run`
-  finishes it
+- [ ] The disconnect gate: `gate check` says it has passed
+- [ ] Power cut during a fake job (`gate run fake power`): it reads
+  `interrupted`, and the same command with `--resume` finishes it
+
+## The disconnect gate
+
+A stand-in job of about three minutes, with no footage, goes through the real
+path. Set up publishing first: a job that isn't published fails its case.
+
+```powershell
+python -m nfl_gsplat.remote gate run fake connected
+```
+
+Each command says what to do next. Run these, one at a time:
+
+| Kind | Cases |
+| --- | --- |
+| `fake` | `connected`, `window-early`, `window-mid`, `network-early`, `network-mid`, `shutdown-early`, `shutdown-mid` |
+| `gpu` | The same, and `connected-2` |
+
+`gate check` compares each result with the connected runs: exactly for `fake`,
+and for `gpu` within the spread of its two connected runs (or 0.01 %). The
+newest run of a case counts. `fake power` is the power-cut test, judged by hand.
 
 ## Known gaps
 

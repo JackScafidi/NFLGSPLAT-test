@@ -39,13 +39,21 @@ date: 2026-11-30
 - From the laptop, `ssh nflpc nvidia-smi` worked, with the key (the PC's SSH log
   shows `Accepted publickey`). Someone was logged in to the PC at the time.
 
+- The stand-in job for the disconnect gate (`remote gate`) is built: 1949 passed,
+  20 skipped on Windows. Six of its safeguards were broken on purpose and tests
+  caught each. Both kinds ran end to end through the agent installed on the PC
+  (from the PC, not over SSH), with the trial NumPy 2 environment.
+- The laptop installed the agent over SSH, which is the first real `scp` to the
+  PC.
+- A 10-second PyTorch job on the RTX 2060, started through WMI on the PC, ran.
+
 ## What it means
 
 - On Windows, a job started this way outlives a session that Windows ends as a
   whole, which is how the SSH server ends one. That is a simulation: the real
   disconnect gate has not run.
-- Not tested: GPU work with nobody logged in, `scp` to the PC, a push with the
-  deploy key, and a real play.
+- Not tested: a GPU job started over SSH, a push with the deploy key, the
+  disconnect gate and a real play.
 - A same-size edit made in the same instant as a `git add` was missed while the
   copied index had a new timestamp. Keeping the timestamp fixed it; a test
   loops over the case.
