@@ -13,6 +13,9 @@ body_models:
 # Diagnostic images and reports. Default: outputs/diag/ in the repo.
 diag_dir:
 
+# Code cloned from other projects (SMPLest-X). Default: third_party/ in the repo.
+third_party:
+
 # The two pipeline environments' interpreters. No default: the pipeline stops
 # and says which one is missing. On Windows, the env's Scripts/python.exe.
 python_nflgsplat:   # NumPy 2: calibration, tracking, identity

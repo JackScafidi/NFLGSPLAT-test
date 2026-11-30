@@ -1,4 +1,5 @@
 """Machine settings: environment variables, then local.yaml, then defaults."""
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -125,3 +126,25 @@ def test_the_command_line_prints_the_shell_exports(tmp_path):
     out = subprocess.run([sys.executable, "-m", "nfl_gsplat.settings", "--shell"],
                          cwd=tmp_path, capture_output=True, text=True, check=True)
     assert f"export NFLG_REPO_ROOT='{REPO.as_posix()}'" in out.stdout.splitlines()
+
+
+def test_third_party_defaults_to_the_repo_and_can_be_moved(tmp_path):
+    assert _load(tmp_path).third_party == REPO / "third_party"
+    assert _load(tmp_path, NFLG_THIRD_PARTY=str(tmp_path / "tp")).third_party == tmp_path / "tp"
+
+
+def test_smplestx_follows_the_settings_not_the_working_folder(tmp_path):
+    env = {**os.environ, "NFLG_THIRD_PARTY": str(tmp_path / "tp"), "PYTHONPATH": str(REPO)}
+    out = subprocess.run([sys.executable, "-c",
+                          "from nfl_gsplat.pose.smplestx_infer import SMPLestXConfig as C; print(C().repo_dir.as_posix())"],
+                         cwd=tmp_path, env=env, capture_output=True, text=True, check=True).stdout.strip()
+    assert out == (tmp_path / "tp" / "SMPLest-X").as_posix()
+
+
+def test_08x_and_the_facing_prior_take_their_files_from_the_settings():
+    x08 = (REPO / "scripts" / "08x_play_end.py").read_text(encoding="utf-8")
+    assert "settings.get().body_models" in x08 and 'Path("data/body_models")' not in x08
+    loader = (REPO / "nfl_gsplat" / "render" / "play_timeline.py").read_text(encoding="utf-8")
+    assert "settings.get().data_root / tlm.PRIOR_MODEL" in loader
+    from nfl_gsplat.render import timeline
+    assert timeline.PRIOR_MODEL == "models/facing_prior_bdb2023w01.pt"

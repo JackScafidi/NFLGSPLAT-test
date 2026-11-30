@@ -59,11 +59,12 @@ from __future__ import annotations
 
 import contextlib
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
 
+from nfl_gsplat import settings
 from nfl_gsplat.errors import SetupError
 from nfl_gsplat.utils.logging import get_logger
 
@@ -72,7 +73,7 @@ _LOG = get_logger(__name__)
 
 @dataclass(frozen=True)
 class SMPLestXConfig:
-    repo_dir: Path = Path("third_party/SMPLest-X")
+    repo_dir: Path = field(default_factory=lambda: settings.get().third_party / "SMPLest-X")
     # The HF release lays weights + config out as
     #   pretrained_models/<ckpt_name>/<ckpt_name>.pth.tar
     #   pretrained_models/<ckpt_name>/config_base.py
