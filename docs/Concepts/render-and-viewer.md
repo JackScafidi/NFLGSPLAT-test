@@ -2,7 +2,7 @@
 type: concept
 kind: stage
 status: working
-updated: 2026-11-24
+updated: 2026-11-30
 ---
 
 # Render and viewer
@@ -14,6 +14,7 @@ Layer 4: the 1080p render and the browser viewer that show the play from any ang
 ## Today
 
 - `scripts/05k_render_hifi.py` renders every body as Gaussians on the GPU, with a procedural field and stadium backdrop.
+- A [remote run](../Reference/remote-runs.md) makes two renders: one on the footage's field, which stays on the PC, and one on the drawn field, which is published. Built, not yet run on a real play.
 - `viewer/play_room.html` reads a joints file and offers any angle and a first-person view; it is hardcoded to play 1.
 
 ## Where in the code
@@ -26,7 +27,7 @@ Layer 4: the 1080p render and the browser viewer that show the play from any ang
 ## Notes
 
 - **Findings:** [Render and viewer](../Findings/render-and-viewer.md), [Pipeline runs and versions](../Findings/pipeline-and-versions.md)
-- **Decisions:** [0002: Layers 1 and 4 first](../Decisions/0002-layers-1-and-4-first.md)
+- **Decisions:** [0002: Layers 1 and 4 first](../Decisions/0002-layers-1-and-4-first.md), [0019: Run plays from the laptop](../Decisions/0019-remote-runs.md)
 - **Related:** [Play data](play-data.md), [Head](head.md), [Ball](ball.md)
 
 ## Next

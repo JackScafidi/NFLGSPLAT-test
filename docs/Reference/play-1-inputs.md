@@ -10,6 +10,10 @@ them again (2026-11-25) rather than copy them from the previous machine.
 Paths are relative to the repo root, which is also the default `data_root`
 (see `local.example.yaml`).
 
+With [remote runs](remote-runs.md), these live on the laptop, in the same
+layout, and a run sends them to the PC. `configs/remote_inputs.yaml` is the
+list it checks.
+
 Downloads that need your login or a licence are marked **you**. Never commit
 any of these files: `data/` and `third_party/` are gitignored.
 

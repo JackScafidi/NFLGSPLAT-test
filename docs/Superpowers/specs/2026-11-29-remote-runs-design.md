@@ -1,13 +1,14 @@
 ---
 type: spec
-status: accepted 2026-11-29; plan written, nothing built
+status: accepted 2026-11-29; steps 1 to 4 built, the real-machine checks not run
 date: 2026-11-29
 ---
 
 # Remote runs: design
 
 Run the pipeline from the laptop, process on the PC, get the results back on
-the laptop. Nothing here is built yet. The [plan](../plans/2026-11-29-remote-runs.md)
+the laptop. Built so far: steps 1 to 4
+([journal](../../Journal/2026-11-30-remote-runs-built.md)). The [plan](../plans/2026-11-29-remote-runs.md)
 lists the few places it differs from this design, and why.
 
 "Owner" marks what the owner asked for or chose. Everything else is Claude's
