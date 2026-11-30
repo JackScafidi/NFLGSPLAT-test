@@ -29,7 +29,7 @@ python -m nfl_gsplat.remote --help
 | `stop` | Stops the job; the same `run` resumes it |
 | `publish [job]` | Publishes again after a failed push |
 | `down` | Shuts Windows down. Give it another minute, then switch the plug off |
-| `gate run <fake or gpu> <case>`, `gate check` | The disconnect tests (below) |
+| `gate run <fake or gpu> <case>`, `gate run-all`, `gate check` | The disconnect tests (below) |
 | `install` | Puts this code's agent on the PC. Needed after any change to `nfl_gsplat/remote/pc/` |
 
 A play is a file in `configs/plays/`. Quote words YAML reads as true or false,
@@ -84,7 +84,8 @@ checks the names and contents right before each push.
 ### Publishing (do these in order)
 
 1. On GitHub, in Settings, Rules, Rulesets: a new branch ruleset on the default
-   branch that requires a pull request and blocks force pushes and deletions.
+   branch that requires a pull request (with 0 approvals, or you cannot merge
+   your own) and blocks force pushes and deletions.
    Leave deploy keys off the bypass list. A deploy key can write to the whole
    repository, so this comes first.
 2. On the PC, make a key with no passphrase (it is used with nobody there), and
@@ -101,10 +102,12 @@ icacls C:\nflg\deploy_key /inheritance:r /grant "${env:USERNAME}:F" "*S-1-5-32-5
 3. On GitHub, in Settings, Deploy keys: add `C:\nflg\deploy_key.pub` and allow
    write access. Never share the file without `.pub`.
 4. Save GitHub's host key, and compare the fingerprint it prints with the one
-   in GitHub's documentation ("GitHub's SSH key fingerprints"):
+   in GitHub's documentation ("GitHub's SSH key fingerprints"). Use Git's
+   `ssh-keyscan`: Windows' own (9.5) fails against GitHub and leaves an empty
+   file.
 
 ```powershell
-ssh-keyscan -t ed25519 github.com | Out-File -Encoding ascii C:\nflg\known_hosts
+& "C:\Program Files\Git\usr\bin\ssh-keyscan.exe" -t ed25519 github.com | Out-File -Encoding ascii C:\nflg\known_hosts
 ```
 
 ```powershell
@@ -130,9 +133,10 @@ Record each in the journal. Any failure: no result counts; stop and fix it.
 - [x] The PC boots from the plug and signs itself in; the laptop then reaches
   the GPU (owner's report, 2026-11-30)
 - [ ] `install`, then a 50 MB file sent and fetched with equal hashes
-- [ ] A PyTorch CUDA job started over SSH sees the GPU. (The owner chose auto
-  sign-in, so it no longer has to work with nobody signed in.)
-- [ ] The deploy key pushes a `results/` branch and is refused on `main`
+- [x] A PyTorch CUDA job started over SSH sees the GPU (2026-11-30). (The owner
+  chose auto sign-in, so it no longer has to work with nobody signed in.)
+- [x] The deploy key pushes a `results/` branch and is refused on `main`
+  (2026-11-30)
 - [ ] The disconnect gate: `gate check` says it has passed
 - [ ] Power cut during a fake job (`gate run fake power`): it reads
   `interrupted`, and the same command with `--resume` finishes it
@@ -156,6 +160,23 @@ Each command says what to do next. Run these, one at a time:
 `gate check` compares each result with the connected runs: exactly for `fake`,
 and for `gpu` within the spread of its two connected runs (or 0.01 %). The
 newest run of a case counts. `fake power` is the power-cut test, judged by hand.
+
+Everything but the four shutdown cases can run unattended, on the laptop, in
+about 45 minutes:
+
+```powershell
+python -m nfl_gsplat.remote gate run-all
+```
+
+- The laptop must be plugged in, on Wi-Fi with no network cable, and left alone.
+  It goes offline for several short spells.
+- It tries the Wi-Fi off and on once before any job depends on it. `--wifi NAME`
+  names the saved network if Windows calls it something else.
+- A case counts only if the runner saw the disconnect happen. If it cannot
+  confirm one, it stops that job, so the job cannot pass.
+- It stops at the first failure. Starting it again skips what passed (recorded in
+  `gate.json` in `results_dir`).
+- If it ends with the Wi-Fi off, turn it on by hand.
 
 ## Known gaps
 
