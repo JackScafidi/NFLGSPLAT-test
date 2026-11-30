@@ -370,5 +370,5 @@ def test_ssh_prepare_makes_the_folders(monkeypatch):
     seen = []
     monkeypatch.setattr(tr.subprocess, "run", lambda argv, **kw: seen.append(argv) or subprocess.CompletedProcess(argv, 0, b"", b""))
     tr.SshTransport(RemoteConfig("nflpc", "C:/nflg", "C:/Python311/python.exe", Path("r"), "u")).prepare()
-    assert seen[0][-1] == ("C:\Python311\python.exe -c \"import os; "
-                           "os.makedirs('C:/nflg/incoming', exist_ok=True)\"")
+    assert seen[0][-1] == (r"C:\Python311\python.exe" ' -c "import os; '
+                           "os.makedirs('C:/nflg/incoming', exist_ok=True)" '"')
