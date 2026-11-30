@@ -3,7 +3,7 @@ type: journal
 date: 2026-11-30
 ---
 
-# Remote runs: built, not yet proven on the real machines
+# Remote runs: built, and proven with stand-in jobs
 
 ## What was done
 
@@ -72,18 +72,37 @@ date: 2026-11-30
   safeguards were broken on purpose and tests caught each. On the PC, a real
   console window ran two commands and closed with everything in it, and the saved
   Wi-Fi names were found. `conhost` mangled a path at the end of its command line, so
-  the line now goes through a variable. Not tested: turning a real Wi-Fi off and on.
+  the line now goes through a variable.
+- `gate run-all` on the laptop: all 11 cases passed. Every job is done and published
+  by itself; all `fake` values are equal, and all `gpu` values are identical
+  (0.10241810474544763). The PC's SSH log agrees: in the four Wi-Fi cases the laptop
+  made no login for the last 182, 98, 199 and 116 s of the job (`fake` early and mid,
+  `gpu` early and mid), and none for 43 to 79 s after it.
+- The four shutdown cases, by hand: all passed with the same values. The laptop made
+  no login from each job's first 2 s until 148 to 236 s after its end. The laptop may
+  have been back on before the end of `fake shutdown-early`; it was not yet in contact.
+  After one of its restarts the laptop's Tailscale took minutes to reach the PC.
+
+- Power cut (`fake power`): the plug was switched off in the second of four stages (17
+  of its 20 steps logged; Windows logged event 41, an unclean restart). The PC came back
+  by itself, the job read `interrupted`, and `--resume` started at that second stage, not
+  the first. It finished, published itself, and its value equals the other `fake` runs.
+  The agent logged no errors, and Git found no damage in the PC's repositories.
+- A 50 MB random file, sent from the laptop by `scp` and fetched back: equal SHA-256 on
+  the laptop, the PC and the returned copy, at about 47 and 51 MB/s.
 
 ## What it means
 
 - On Windows, a job started this way outlives a session that Windows ends as a
-  whole, which is how the SSH server ends one. That is a simulation: the real
-  disconnect gate has not run.
+  whole, which is how the SSH server ends one. That was a simulation; the real
+  gate then passed (below).
 - A job started over SSH can use the GPU. It was not tested with nobody signed
   in, because the PC signs itself in.
-- Not tested: the rest of the disconnect gate and a real play. The published GPU
-  stand-in was started on the PC with shorter stages, so `gpu connected` still has
-  to be run from the laptop.
+- The disconnect gate has passed: a job started from the laptop finishes and
+  publishes itself whether the laptop stays, closes the window, loses Wi-Fi or is
+  shut down.
+- A job that loses power resumes where it was.
+- Not tested: a real play.
 - A same-size edit made in the same instant as a `git add` was missed while the
   copied index had a new timestamp. Keeping the timestamp fixed it; a test
   loops over the case.

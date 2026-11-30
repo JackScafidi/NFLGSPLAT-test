@@ -9,9 +9,9 @@ Edit on the laptop, process on the PC, read the results on GitHub
 ([decision 0019](../Decisions/0019-remote-runs.md),
 [design](../Superpowers/specs/2026-11-29-remote-runs-design.md)).
 
-**Not proven on the real machines yet.** Everything below is tested with a fake
-pipeline on Windows and Linux. No result counts until the checks at the end
-pass.
+**No real play has run this way yet.** The disconnect and power-cut tests have
+passed on the real machines, with stand-in jobs. No result counts until every
+check at the end passes.
 
 ## Commands (laptop, repo root, the project's venv)
 
@@ -132,14 +132,14 @@ Record each in the journal. Any failure: no result counts; stop and fix it.
 - [x] `ssh nflpc` again, now that only keys are accepted (2026-11-30)
 - [x] The PC boots from the plug and signs itself in; the laptop then reaches
   the GPU (owner's report, 2026-11-30)
-- [ ] `install`, then a 50 MB file sent and fetched with equal hashes
+- [x] `install`, then a 50 MB file sent and fetched with equal hashes (2026-11-30)
 - [x] A PyTorch CUDA job started over SSH sees the GPU (2026-11-30). (The owner
   chose auto sign-in, so it no longer has to work with nobody signed in.)
 - [x] The deploy key pushes a `results/` branch and is refused on `main`
   (2026-11-30)
-- [ ] The disconnect gate: `gate check` says it has passed
-- [ ] Power cut during a fake job (`gate run fake power`): it reads
-  `interrupted`, and the same command with `--resume` finishes it
+- [x] The disconnect gate: `gate check` says it has passed (2026-11-30)
+- [x] Power cut during a fake job (`gate run fake power`): it reads
+  `interrupted`, and the same command with `--resume` finishes it (2026-11-30)
 
 ## The disconnect gate
 
