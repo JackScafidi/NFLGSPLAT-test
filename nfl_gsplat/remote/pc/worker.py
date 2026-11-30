@@ -1,0 +1,141 @@
+"""One job, from checkout to the end, in a process of its own."""
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import time
+import traceback
+from pathlib import Path
+
+from . import launch
+from .jobs import PLAY_OPTIONS, now
+from .receive import git
+from .store import AgentError, Store, read_json, write_json
+
+PIPELINE = "scripts/pipeline_play.sh"
+_POLL = 0.25
+
+
+class Stopped(Exception):
+    """The owner asked for the job to stop."""
+
+
+class StageFailed(AgentError):
+    """A command the job ran exited with an error."""
+
+    def __init__(self, message: str, code: int):
+        super().__init__(message)
+        self.code = code
+
+
+def checkout(store: Store, job: dict) -> Path:
+    """The one run checkout, at the job's snapshot, with its attachments."""
+    tree = store.root / "checkout"
+    tree.mkdir(parents=True, exist_ok=True)
+    if not (tree / ".git").is_dir():
+        git(store, tree, "init", "-q")
+        git(store, tree, "config", "core.longpaths", "true")
+    placed = store.root / "placed.json"
+    for rel in read_json(placed) if placed.is_file() else []:
+        (tree / rel).unlink(missing_ok=True)
+    sha = job["snapshot"]
+    git(store, tree, "fetch", "-q", "--no-tags", str(store.root / "code.git"), f"refs/snapshots/{sha}")
+    git(store, tree, "checkout", "-q", "--detach", "--force", sha)
+    git(store, tree, "clean", "-fdq")                           # not -x: downloaded weights are ignored files
+    write_json(placed, [a["path"] for a in job["attachments"]])
+    for a in job["attachments"]:
+        dst = tree / a["path"]
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(store.root / "files" / a["sha256"], dst)
+    return tree
+
+
+def environment(store: Store, job: dict) -> dict:
+    """The PC's own settings and the play's options; nothing inherited stands in for them."""
+    s = store.settings
+    keep = {k: v for k, v in os.environ.items()
+            if k not in PLAY_OPTIONS and not k.startswith(("NFLG_", "GIT_", "PYTHONPATH", "PYTHONHOME"))}
+    return {**keep, "NFLG_DATA_ROOT": s["data_root"], "NFLG_THIRD_PARTY": s["third_party"],
+            "NFLG_PY_NFLGSPLAT": s["python_nflgsplat"], "NFLG_PY_SMPLX": s["python_smplx"],
+            "NFLG_DIAG_DIR": str(store.job_dir(job["id"]) / "diag"), **job["play"]["options"]}
+
+
+class Worker:
+    def __init__(self, store: Store, job: dict):
+        self.store, self.job = store, job
+        self.dir = store.job_dir(job["id"])
+        self.run_dir = Path(job["run_dir"])
+
+    def save(self, **changes) -> None:
+        self.job.update(changes)
+        self.store.write_job(self.job)
+
+    def _markers(self) -> list[Path]:
+        return sorted(self.run_dir.glob(".done_*"), key=lambda p: (p.stat().st_mtime_ns, p.name))
+
+    def look(self) -> None:
+        """Note the stages finished so far, and whether to stop."""
+        stages = [p.name.removeprefix(".done_") for p in self._markers()]
+        if stages != self.job["stages"]:
+            self.save(stages=stages, stage=stages[-1] if stages else None)
+        if (self.dir / "stop").exists():
+            raise Stopped
+
+    def command(self, argv: list[str], cwd: Path, env: dict, name: str) -> str:
+        """Run one command into the log, watching for stop. Returns what it printed."""
+        log = self.dir / "log.txt"
+        begin = log.stat().st_size if log.exists() else 0
+        with open(log, "ab") as out:
+            proc = launch.child(self.store.root / "agent.pyz", argv, cwd=cwd, env=env, stdout=out,
+                                stderr=subprocess.STDOUT)
+            try:
+                self.save(child=proc.pid)
+                while proc.poll() is None:
+                    self.look()
+                    time.sleep(_POLL)
+            finally:
+                launch.kill(proc)
+        self.look()
+        if proc.returncode:
+            raise StageFailed(f"{name} exited with code {proc.returncode}", proc.returncode)
+        with open(log, "rb") as f:
+            f.seek(begin)
+            return f.read().decode("utf-8", "replace")
+
+    def pipeline(self, tree: Path, env: dict) -> None:
+        play = self.job["play"]
+        argv = [self.store.settings["bash"], PIPELINE, self.run_dir.as_posix(), play["sideline"], play["endzone"],
+                str(play["los_yards"]), *(["--from-paint"] if play["from_paint"] else [])]
+        self.command(argv, tree, env, "the pipeline")
+        self.save(exit_code=0)
+        if not (self.run_dir / ".done_hifi").exists():
+            raise StageFailed("the pipeline ended without its render", 0)
+
+    def body(self) -> None:
+        tree = checkout(self.store, self.job)
+        self.run_dir.mkdir(parents=True, exist_ok=True)
+        (self.dir / "diag").mkdir(parents=True, exist_ok=True)
+        self.pipeline(tree, environment(self.store, self.job))
+
+    def run(self) -> None:
+        self.save(worker=os.getpid())
+        try:
+            self.body()
+            self.save(state="done", ended=now())
+        except Stopped:
+            self.save(state="stopped", ended=now())
+        except StageFailed as e:
+            self.save(state="failed", ended=now(), exit_code=e.code, error=str(e), failed_after=self.job["stage"])
+        except Exception as e:
+            with open(self.store.root / "agent-errors.log", "a", encoding="utf-8") as f:
+                f.write(f"{self.job['id']}\n{traceback.format_exc()}\n")
+            self.save(state="failed", ended=now(), error=f"{type(e).__name__}: {e}", failed_after=self.job["stage"])
+
+
+def run(store: Store, job_id: str) -> None:
+    launch.die_together()
+    with store.lock("gpu", wait=10):
+        job = store.read_job(job_id)
+        if job["state"] == "running":               # else the start gave up on this worker
+            Worker(store, job).run()

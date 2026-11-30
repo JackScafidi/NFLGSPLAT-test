@@ -12,7 +12,7 @@ import sys
 import traceback
 from pathlib import Path
 
-from . import receive
+from . import jobs, launch, receive, worker
 from .store import AgentError, Store
 
 COMMANDS = {}
@@ -58,11 +58,37 @@ def accept_bundle(store: Store, req: dict) -> dict:
     return {}
 
 
+@command
+def start(store: Store, req: dict) -> dict:
+    return jobs.start(store, req)
+
+
+@command
+def status(store: Store, req: dict) -> dict:
+    return jobs.status(store)
+
+
+@command
+def log(store: Store, req: dict) -> dict:
+    return jobs.log(store, req.get("job"), req.get("offset", 0))
+
+
+@command
+def stop(store: Store, req: dict) -> dict:
+    jobs.stop(store, req.get("job"))
+    return {}
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv if argv is None else argv
     store = Store(Path(argv[0]).resolve().parent)
+    name = argv[1] if len(argv) > 1 else ""
+    if name == "guard":                     # not for the laptop: the worker's own processes
+        return launch.guard(argv[2:])
+    if name == "worker":
+        worker.run(store, argv[2])
+        return 0
     try:
-        name = argv[1] if len(argv) > 1 else ""
         if name not in COMMANDS:
             raise AgentError(f"unknown command {name!r}; the commands are {sorted(COMMANDS)}.")
         try:

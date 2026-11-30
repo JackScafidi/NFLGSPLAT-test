@@ -8,15 +8,11 @@ from pathlib import Path
 import yaml
 
 from nfl_gsplat.errors import SetupError
+from nfl_gsplat.remote.pc.jobs import PLAY_OPTIONS
 from nfl_gsplat.settings import REPO_ROOT
 
 REMOTE_YAML = REPO_ROOT / "remote.yaml"
 PLAYS = REPO_ROOT / "configs" / "plays"
-
-# The options scripts/pipeline_play.sh reads from its environment.
-PLAY_OPTIONS = frozenset(
-    "RED WHITE OFFENCE SEED_FROM GRID_PX KICKING ENDZONE_WEIGHT ONE_VIEW ENDZONE_TRACK CUT_TO_FRAME "
-    "PAIR_ADDITIONS_ONLY FUSE FIT REFIT_EZ RENDER_ABS GAIT LIVE_LO END_LIVE".split())
 
 _HOST = re.compile(r"[A-Za-z0-9][A-Za-z0-9._@-]*")
 _PC_PATH = re.compile(r"[A-Za-z0-9:/._-]+")          # passed on a remote command line: no spaces, no shell characters
