@@ -24,7 +24,7 @@ Where each player's feet are: they anchor the body to the turf and decide where 
 
 ## Notes
 
-- **Findings:** [Rulers](../Findings/rulers.md), [Render and viewer](../Findings/render-and-viewer.md), [Ball and play events](../Findings/ball-and-play-events.md), [Tracking and pairing](../Findings/tracking-and-pairing.md), [Pose](../Findings/pose.md), [Cameras and clip sync](../Findings/cameras-and-sync.md)
+- **Findings:** [Motion and smoothness](../Findings/motion.md), [Rulers](../Findings/rulers.md), [Render and viewer](../Findings/render-and-viewer.md), [Ball and play events](../Findings/ball-and-play-events.md), [Tracking and pairing](../Findings/tracking-and-pairing.md), [Pose](../Findings/pose.md), [Cameras and clip sync](../Findings/cameras-and-sync.md)
 - **Decisions:** [0007: Keep the box bottom as the one-view ground point](../Decisions/0007-box-bottom-is-the-one-view-ground-point.md), [0010: Don't refine the endzone camera to its own paint](../Decisions/0010-endzone-camera-not-refined-to-its-paint.md), [0011: Don't set the endzone pitch from the ankle ruler alone](../Decisions/0011-endzone-pitch-not-from-ankle-ruler.md)
 - **Related:** [Pose](pose.md), [Placement](placement.md), [Player body](player-body.md)
 

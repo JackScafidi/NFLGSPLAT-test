@@ -28,8 +28,9 @@ ruff check nfl_gsplat tests scripts
 ## Reading and writing notes
 
 - Before writing a note, read [docs/CLAUDE.md](docs/CLAUDE.md).
-- Start at `STATE.md` or a folder's index, search for the heading, and read only
-  that section. Never open a note over 2,000 words whole (`wc -w` first).
+- Start at `STATE.md` or a folder's index, and open only the note you need. Never
+  open one over 2,000 words whole (`wc -w` first). Skip `docs/Archive/` in searches.
+- Before trying an idea, read that subject's `docs/Findings/*/*-did-not-work.md`.
 - [Machine settings](docs/Reference/machine-settings.md),
   [plugins](docs/Reference/claude-plugins.md).
 

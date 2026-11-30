@@ -4,12 +4,12 @@ Indexes and links are kept by hand, so drift is easy and silent: a note left
 out of its index, a link to a renamed file, a decision whose status differs
 between its note and the index. These checks make that drift fail the build.
 
-Legacy notes (the June to August specs and plans, the archive, the old
-agent-context notes, the root-level HANDOFF-era files) predate the rules: they
-are only link-checked.
+Legacy notes (the archive and the root-level HANDOFF-era files) predate the
+rules: they are only link-checked.
 """
 import json
 import re
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -26,7 +26,6 @@ INDEXES = {
     "Plays": "Plays.md",
     "Concepts": "Concepts.md",
     "Archive": "Archive.md",
-    "Agent-context": "MEMORY.md",
     "Superpowers/specs": "../Specs-and-plans.md",
     "Superpowers/plans": "../Specs-and-plans.md",
 }
@@ -204,3 +203,68 @@ def test_every_reference_page_is_listed_on_home():
     listed = {(DOCS / t).resolve() for t in _local_links(DOCS / "Home.md")}
     missing = [p.name for p in _notes("Reference") if p.resolve() not in listed]
     assert not missing, f"docs/Home.md does not list: {missing}"
+
+
+# --- small findings, and nothing lost (decision 0021) ---
+
+FINDINGS = DOCS / "Findings"
+SUBJECTS = sorted(p.name for p in FINDINGS.iterdir() if p.is_dir())
+ORIGINALS = sorted(p for p in (DOCS / "Archive" / "findings-2026-09").glob("*.md") if p.stem != "Findings-index")
+MAX_WORDS = 1600
+
+
+@pytest.mark.parametrize("subject", SUBJECTS)
+def test_every_finding_is_in_its_subjects_index(subject):
+    index = FINDINGS / f"{subject}.md"
+    listed = {(index.parent / t).resolve() for t in _local_links(index)}
+    missing = [p.name for p in (FINDINGS / subject).glob("*.md") if p.resolve() not in listed]
+    assert not missing, f"{index.name} does not list: {missing}"
+
+
+@pytest.mark.parametrize("subject", SUBJECTS)
+def test_findings_are_small_dated_notes(subject):
+    problems = []
+    for p in (FINDINGS / subject).glob("*.md"):
+        fm = _front_matter(p) or {}
+        if fm.get("type") != "findings" or fm.get("subject") != subject or not fm.get("date"):
+            problems.append(f"{p.name}: front matter needs type: findings, date, and subject: {subject}")
+        if p.name != f"{subject}-did-not-work.md" and not re.match(r"\d{4}-\d{2}-\d{2}-[a-z0-9-]+\.md$", p.name):
+            problems.append(f"{p.name}: name it YYYY-MM-DD-short-title.md")
+        n = len(p.read_text(encoding="utf-8").split())
+        if n > MAX_WORDS:
+            problems.append(f"{p.name}: {n} words, over {MAX_WORDS}: split it")
+    assert not problems, "\n".join(problems)
+
+
+def _lines(text: str) -> Counter:
+    """Every line of the moved text, whatever note it is in now."""
+    return Counter(x.rstrip() for x in text.splitlines() if x.strip())
+
+
+def _moved_text() -> Counter:
+    notes = (p.read_text(encoding="utf-8") for s in SUBJECTS for p in (FINDINGS / s).glob("*.md"))
+    return sum((_lines(t) for t in notes), Counter())
+
+
+@pytest.mark.parametrize("original", [p for p in ORIGINALS], ids=lambda p: p.stem)
+def test_no_line_of_the_old_findings_was_lost(original):
+    """The trial and error is the point: notes may be split or refiled, never thinned."""
+    text = original.read_text(encoding="utf-8")
+    lost = _lines(text[text.index("\n## "):]) - _moved_text()
+    assert not lost, f"{len(lost)} lines of {original.name} are in no finding, e.g. {list(lost)[:3]}"
+
+
+def test_there_are_originals_to_compare_with():
+    assert len(ORIGINALS) == 9
+
+
+def test_every_archived_spec_and_plan_says_what_was_learned():
+    folder = DOCS / "Archive" / "specs-and-plans"
+    linked = {(p.parent / t).resolve() for p in (FINDINGS / "calibration-attempts").glob("*.md") for t in _local_links(p)}
+    linked |= {(FINDINGS / t).resolve() for t in _local_links(FINDINGS / "calibration-attempts.md")}
+    missing = [p.name for p in folder.glob("*.md") if p.resolve() not in linked]
+    assert not missing, f"write a findings note on what these tried, measured and taught: {missing}"
+    for p in (FINDINGS / "calibration-attempts").glob("2*.md"):
+        text = p.read_text(encoding="utf-8")
+        for part in ("## Tried", "## Measured", "## Learned", "## In the code today"):
+            assert part in text, f"{p.name} has no {part!r}"
