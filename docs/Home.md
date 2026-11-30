@@ -1,6 +1,6 @@
 ---
 type: index
-updated: 2026-11-24
+updated: 2026-11-30
 ---
 
 # NFLGSPLAT
@@ -20,9 +20,9 @@ ball and the referees out, on every frame.
 | `Concepts/` | The hubs: goal objects, pipeline stages and measures. Every other note links to the concepts it touches | [Concepts](Concepts/Concepts.md) |
 | `Findings/` | What was tried and measured, by subject (cameras, tracking, identity, placement, pose, ball, render, rulers, versions) | [Findings](Findings/Findings.md) |
 | `Decisions/` | One note per decision: what was chosen, why, what it rules out | [Decisions](Decisions/Decisions.md) |
-| `Journal/` | One dated note per working session from 2026-11-24 on | [Journal](Journal/Journal.md) |
+| `Journal/` | Dated notes on work left unfinished or unproven (one per session until 2026-11-30) | [Journal](Journal/Journal.md) |
 | `Plays/` | One note per play: clips, situation, status | [Plays](Plays/Plays.md) |
-| `Reference/` | How the pipeline works, the working method, the old environment, play 1's inputs, remote runs | [Pipeline](Reference/pipeline.md), [Play 1's inputs](Reference/play-1-inputs.md), [Remote runs](Reference/remote-runs.md) |
+| `Reference/` | How-tos and facts to look up | [Pipeline](Reference/pipeline.md), [Play 1's inputs](Reference/play-1-inputs.md), [Remote runs](Reference/remote-runs.md), [Machine settings](Reference/machine-settings.md), [Claude plugins](Reference/claude-plugins.md), [Working method](Reference/working-method.md), [The old environment](Reference/environment-2026-09.md) |
 | `Superpowers/` | Design specs and their implementation plans (June to August) | [Specs and plans](Superpowers/Specs-and-plans.md) |
 | `Agent-context/` | Claude's memory notes, one fact each | [Memory index](Agent-context/MEMORY.md) |
 | `Archive/` | Out-of-date notes, kept for search | [Archive](Archive/Archive.md) |
@@ -47,9 +47,4 @@ few links is where work is missing.
 
 ## Rules for notes
 
-- **Links:** markdown links (`[text](path.md)`), so they work on GitHub too.
-- **Front matter:** every note starts with `type`, `date` and, where it has one,
-  `status`. Obsidian shows these as properties.
-- **Names:** decisions `NNNN-short-title.md`; journal `YYYY-MM-DD-short-title.md`;
-  plays `<away>-at-<home>-<season>-wk<N>-play-NNN.md`.
-- **Never** paste NFL footage, frames or secrets into a note that is committed.
+They are in [docs/CLAUDE.md](CLAUDE.md), with when to write one.
