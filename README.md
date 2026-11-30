@@ -3,7 +3,7 @@
 - job: 20261130-181436-8aeeed7
 - play: gate-gpu-connected
 - state: running
-- stage: hifi
+- stage: public_render
 - stages done: 4
 - started: 2026-11-30T18:14:36Z
 - base: 4606a1913eb087353d0f3bf1aba1eb39cdbc292f
