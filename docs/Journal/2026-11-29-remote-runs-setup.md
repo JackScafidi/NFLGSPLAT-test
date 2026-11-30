@@ -28,7 +28,7 @@ date: 2026-11-29
 
 - Not tested yet: an SSH login from the laptop, GPU work with nobody logged in,
   a job outliving its SSH session, and a restart of the PC.
-- Password login over SSH is still on. Turn it off once the key works.
+- Password login over SSH was turned off on 2026-11-30, once the key worked.
 
 ## Related
 

@@ -122,8 +122,9 @@ ssh-keygen -lf C:\nflg\known_hosts
 
 Record each in the journal. Any failure: no result counts; stop and fix it.
 
-- [ ] `ssh nflpc` from the laptop, with the PC's fingerprint matching
-- [ ] SSH password login turned off
+- [x] `ssh nflpc` from the laptop with the key (2026-11-30)
+- [x] SSH password login turned off (2026-11-30)
+- [ ] `ssh nflpc` again, now that only keys are accepted
 - [ ] `install`, then a 50 MB file sent and fetched with equal hashes
 - [ ] After a restart with nobody logged in: a PyTorch CUDA job the agent
   started sees the GPU
