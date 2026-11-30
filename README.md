@@ -3,7 +3,8 @@
 - job: 20261130-192831-8aeeed7
 - play: gate-gpu-shutdown-mid
 - state: running
-- stages done: 0
+- stage: one
+- stages done: 1
 - started: 2026-11-30T19:28:31Z
 - base: 4606a1913eb087353d0f3bf1aba1eb39cdbc292f
 - edited files: 0
