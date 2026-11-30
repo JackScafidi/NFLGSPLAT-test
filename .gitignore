@@ -118,5 +118,7 @@ docs/.obsidian/plugins/*/*
 
 # This machine's settings (see local.example.yaml and nfl_gsplat/settings.py)
 local.yaml
+# The laptop's remote-run settings (see remote.example.yaml)
+remote.yaml
 # Fathom Starmap's optional wallpaper export (note names and links); never committed
 docs/fathom-wallpaper.html
