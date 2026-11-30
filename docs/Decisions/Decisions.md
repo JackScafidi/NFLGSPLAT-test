@@ -31,6 +31,7 @@ New note: copy [the template](../Templates/decision.md).
 | [0018](0018-capitalize-vault-folders.md) | Capitalize the vault's top-level folders | accepted | 2026-11-25 |
 | [0019](0019-remote-runs.md) | Run plays from the laptop, on the PC | accepted | 2026-11-29 |
 | [0020](0020-context-budget.md) | A short CLAUDE.md, and rules for when to write notes | accepted | 2026-11-30 |
+| [0021](0021-bite-sized-findings.md) | Small findings, refiled by subject, with nothing lost | accepted | 2026-11-30 |
 
 Decisions 0005 to 0013 come from HANDOFF.md's "What has been measured and
 rejected" list (recorded 2026-11-24, evidence word for word). Many more
