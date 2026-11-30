@@ -6,6 +6,7 @@
   "newFileLocation": "current",
   "showUnsupportedFiles": false,
   "userIgnoreFilters": [
+    "CLAUDE.md",
     "README.md",
     "Archive/README.md",
     "Concepts/README.md",

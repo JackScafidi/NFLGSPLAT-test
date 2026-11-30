@@ -1,6 +1,6 @@
 ---
 type: state
-date: 2026-11-25
+date: 2026-11-30
 as-of-work: 2026-09-26 (play 1, v122)
 ---
 
@@ -9,8 +9,10 @@ as-of-work: 2026-09-26 (play 1, v122)
 Play 1 renders as a full 11-on-11 3D recreation from snap to whistle (v122,
 2026-09-26). It is the only play worked through end to end. The output is a
 video plus a joints file for the viewer, not yet the play data the goal asks
-for. Nothing has run on this PC yet: the footage, weights and play folders are
-on the previous developer's machine.
+for. No play has run on this PC yet: the footage, weights and play folders are
+on the previous developer's machine. [Remote runs](Reference/remote-runs.md)
+(laptop to PC) are proven with stand-in jobs; next is
+[play 1's inputs](Reference/play-1-inputs.md).
 
 ## Against the goal
 

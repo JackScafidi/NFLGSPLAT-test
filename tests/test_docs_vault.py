@@ -1,4 +1,4 @@
-"""The docs/ vault keeps its own rules (CLAUDE.md, "Notes go in the docs/ vault").
+"""The docs/ vault keeps its own rules (docs/CLAUDE.md).
 
 Indexes and links are kept by hand, so drift is easy and silent: a note left
 out of its index, a link to a renamed file, a decision whose status differs
@@ -157,3 +157,50 @@ def test_every_readme_pointer_is_hidden_from_obsidian():
     assert readmes <= ignored, f"add to userIgnoreFilters in docs/.obsidian/app.json: {sorted(readmes - ignored)}"
     for folder in ("Decisions", "Journal", "Findings", "Plays", "Concepts", "Archive"):
         assert (DOCS / folder / "README.md").is_file(), f"docs/{folder}/ needs its one-line README.md pointer"
+
+
+# --- what Claude reads every session (decision 0020) ---
+
+LIMITS = {"CLAUDE.md": 350, "docs/CLAUDE.md": 400}
+
+# Moving one of these out of the page that is always read would lose it in practice.
+HARD_RULES = [
+    "Never commit NFL footage, frames or diagnostic images. Pasted images go to `docs/_attachments/`, which is gitignored.",
+    "Never print or commit secrets: the Roboflow key, the NFL login and the Kaggle token.",
+    "Everything runs locally on this PC (RTX 2060, 12 GB). No PACE, no SLURM.",
+    "Commit or push only when the owner asks.",
+    "Don't run `pip install -e .` in the two pipeline environments (`nflgsplat`, NumPy 2; `smplx312`, NumPy 1.26). "
+    "The project pins NumPy below 2.",
+    "Fail loudly with a pointer to the fix; no silent fallbacks.",
+    "A correction must beat what it corrects, measured, before it is applied.",
+    "Never write a machine path into code.",
+    "Secrets never go in `local.yaml` or `remote.yaml`.",
+]
+
+
+def _words(path: str) -> str:
+    return " ".join((REPO / path).read_text(encoding="utf-8").split())
+
+
+@pytest.mark.parametrize("path, limit", LIMITS.items())
+def test_the_pages_claude_always_reads_stay_short(path, limit):
+    n = len(_words(path).split())
+    assert n <= limit, f"{path} has {n} words, over {limit}: move what most sessions don't need to docs/Reference/"
+
+
+@pytest.mark.parametrize("rule", HARD_RULES)
+def test_the_hard_rules_stay_on_the_page_claude_always_reads(rule):
+    assert rule in _words("CLAUDE.md"), f"CLAUDE.md no longer says: {rule}"
+
+
+def test_the_note_rules_can_be_found_and_are_hidden_from_obsidian():
+    """docs/CLAUDE.md loads by itself only when a file there is opened with the file tools."""
+    assert "docs/CLAUDE.md" in _local_links(REPO / "CLAUDE.md")
+    ignored = json.loads((DOCS / ".obsidian" / "app.json").read_text(encoding="utf-8"))["userIgnoreFilters"]
+    assert "CLAUDE.md" in ignored
+
+
+def test_every_reference_page_is_listed_on_home():
+    listed = {(DOCS / t).resolve() for t in _local_links(DOCS / "Home.md")}
+    missing = [p.name for p in _notes("Reference") if p.resolve() not in listed]
+    assert not missing, f"docs/Home.md does not list: {missing}"
