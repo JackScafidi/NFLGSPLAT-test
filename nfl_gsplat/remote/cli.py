@@ -10,12 +10,14 @@ import os
 import sys
 import tempfile
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from time import sleep
 
 from nfl_gsplat import settings as st
 from nfl_gsplat.errors import SetupError
+from nfl_gsplat.remote import gate as gt
+from nfl_gsplat.remote import gate_all
 from nfl_gsplat.remote import inputs as inp
 from nfl_gsplat.remote import snapshot as sn
 from nfl_gsplat.remote import transport as tr
@@ -239,6 +241,62 @@ def stop(c: Context, a) -> int:
     return 0
 
 
+def _result(c: Context, job: str, folder: Path):
+    """What a finished stand-in job left, or None."""
+    files = {f["path"]: f for f in c.transport.call("manifest", {"job": job})["files"]}
+    if "run/result.json" not in files:
+        return None
+    remote, local = c.transport.call("offer", {"job": job, "path": "run/result.json"})["remote"], folder / job
+    try:
+        c.transport.get(remote, local)
+    finally:
+        c.transport.call("withdraw", {"remote": remote})
+    if sha256_file(local) != files["run/result.json"]["sha256"]:
+        raise SetupError(f"the result of {job} arrived with a different hash; check again.")
+    return json.loads(local.read_text(encoding="utf-8")).get("value")
+
+
+def _gate_run(c: Context, kind: str, case: str, resume: bool = False) -> int:
+    with gt.project(kind, case) as p:
+        own = replace(c, settings=p.settings, repo=p.repo, plays=p.plays, listing=p.listing)
+        return run(own, argparse.Namespace(play=p.play, again=not resume, shutdown_after=False))
+
+
+def _gate_rows(c: Context) -> tuple[list[gt.Row], bool]:
+    tr.require_agent(c.transport)
+    jobs = [j for j in _jobs(c) if j["play"].startswith("gate-")]
+    with tempfile.TemporaryDirectory() as tmp:
+        values: dict = {}
+
+        def value(j: dict):
+            if j["id"] not in values:
+                values[j["id"]] = _result(c, j["id"], Path(tmp))
+            return values[j["id"]]
+
+        return gt.judge(jobs, value)
+
+
+def gate(c: Context, a) -> int:
+    if a.what == "run":
+        code = _gate_run(c, a.kind, a.case, a.resume)
+        print(f"\nNow:       {gt.CASES[a.case]}")
+        return code
+    if a.what == "run-all":
+        steps = gate_all.Steps(c.transport.call, lambda k, n: _gate_run(c, k, n),
+                               lambda job: logs(c, argparse.Namespace(job=job, follow=True)), lambda: _gate_rows(c)[0])
+        with gate_all.Laptop(a.wifi) as laptop:
+            gate_all.run_all(steps, laptop, c.config.results_dir / "gate.json")
+        print()
+    rows, passed = _gate_rows(c)
+    for r in rows:
+        print(f"{r.kind:<5} {r.case:<15} {r.verdict:<32} {r.job}".rstrip())
+    if a.what == "run-all":
+        print("\nEvery unattended case passed. Left to run by hand, if not yet: "
+              + ", ".join(f"{k} {n}" for k, n in gate_all.BY_HAND) + ".")
+    print("\nThe disconnect gate has passed." if passed else "\nThe disconnect gate has NOT passed yet.")
+    return 0 if passed or a.what == "run-all" else 1
+
+
 def _parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="remote", description="Run plays on the PC from the laptop.")
     sub = ap.add_subparsers(dest="command", required=True)
@@ -266,6 +324,15 @@ def _parser() -> argparse.ArgumentParser:
     p = add(publish, "publish a finished job's results again")
     p.add_argument("job", nargs="?")
     add(stop, "stop the running job")
+    p = add(gate, "the disconnect tests, with a stand-in job and no footage")
+    what = p.add_subparsers(dest="what", required=True)
+    q = what.add_parser("run", help="start one case")
+    q.add_argument("kind", choices=gt.KINDS)
+    q.add_argument("case", choices=list(gt.CASES))
+    q.add_argument("--resume", action="store_true", help="continue the case's interrupted run")
+    q = what.add_parser("run-all", help="run every case but the shutdowns, one after another, unattended")
+    q.add_argument("--wifi", metavar="NAME", help="the laptop's saved Wi-Fi network, if it cannot be found")
+    what.add_parser("check", help="judge every case run so far")
     return ap
 
 
