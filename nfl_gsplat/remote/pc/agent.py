@@ -12,6 +12,7 @@ import sys
 import traceback
 from pathlib import Path
 
+from . import receive
 from .store import AgentError, Store
 
 COMMANDS = {}
@@ -35,6 +36,26 @@ def hello(store: Store, req: dict) -> dict:
         error = str(e)
     return {"version": version(), "root": str(store.root), "settings_error": error,
             "free_gb": round(shutil.disk_usage(store.root).free / 1e9, 1)}
+
+
+@command
+def missing(store: Store, req: dict) -> dict:
+    receive.tidy(store)
+    snapshot = req.get("snapshot")
+    return {"items": receive.missing(store, req["items"]),
+            "snapshot": None if snapshot is None else receive.has_snapshot(store, snapshot)}
+
+
+@command
+def accept(store: Store, req: dict) -> dict:
+    receive.accept(store, req.get("upload"), req["item"])
+    return {}
+
+
+@command
+def accept_bundle(store: Store, req: dict) -> dict:
+    receive.accept_bundle(store, req.get("upload"), req.get("sha"), req.get("sha256"))
+    return {}
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -1,0 +1,9 @@
+# What a run reads that Git does not carry (docs/Reference/play-1-inputs.md).
+# The play's two clips are added by its play file. "checkout" is the repo
+# folder on the laptop and the run checkout on the PC.
+- {root: data_root, glob: "body_models/smplx/*.npz", required: true}
+- {root: data_root, glob: "body_models/vposer/V02_05/**/*", required: true}
+- {root: data_root, glob: "rosters/**/*", required: true}
+- {root: data_root, glob: "models/**/*", required: false}
+- {root: third_party, glob: "SMPLest-X/**/*", required: true}
+- {root: checkout, glob: "yolov8*.pt", required: false}
