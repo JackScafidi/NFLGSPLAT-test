@@ -68,4 +68,5 @@ Stages 2 and 3 reuse `05t`, `07l`, `07m` and `09d` where they already measure th
 ## Related
 
 - **Concepts:** [Placement](../../Concepts/placement.md), [Feet](../../Concepts/feet.md), [Ball](../../Concepts/ball.md), [Play data](../../Concepts/play-data.md), [Referees](../../Concepts/referees.md)
+- **Stage 1's design:** [play data format](../specs/2026-12-01-play-data-format-design.md) (draft)
 - **Decisions:** [0023](../../Decisions/0023-data-foundations.md), [0024](../../Decisions/0024-football-keypoint-model.md), [0025](../../Decisions/0025-motion-choices.md), [0026](../../Decisions/0026-league-tracking-teaches.md)
