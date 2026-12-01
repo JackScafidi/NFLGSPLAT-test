@@ -64,6 +64,10 @@ Known defects, in the order a viewer would notice them:
 The [Foundations plan](https://claude.ai/artifact/K7SoiabWPzAFs2HgP2Ekpz):
 foundations, then the play data contract, measurement, every object, breadth.
 
+Decided 2026-11-30, not built: the camera data decides, and rules only weigh in ([0022](Decisions/0022-camera-data-decides.md)
+to [0027](Decisions/0027-play-data-choices.md)). The order is in the
+[build stages](Superpowers/plans/2026-11-30-foundations-build-stages.md).
+
 First blocker: play 1's inputs aren't on this PC. They're being downloaded
 again; see [the checklist](Reference/play-1-inputs.md).
 
