@@ -32,6 +32,12 @@ New note: copy [the template](../Templates/decision.md).
 | [0019](0019-remote-runs.md) | Run plays from the laptop, on the PC | accepted | 2026-11-29 |
 | [0020](0020-context-budget.md) | A short CLAUDE.md, and rules for when to write notes | accepted | 2026-11-30 |
 | [0021](0021-bite-sized-findings.md) | Small findings, refiled by subject, with nothing lost | accepted | 2026-11-30 |
+| [0022](0022-camera-data-decides.md) | The camera data decides; rules only weigh in | accepted | 2026-11-30 |
+| [0023](0023-data-foundations.md) | Data foundations, settled before real footage | accepted | 2026-11-30 |
+| [0024](0024-football-keypoint-model.md) | A YOLO model trained on football, with our own 17 points | accepted | 2026-11-30 |
+| [0025](0025-motion-choices.md) | Motion choices: the weighing step, set men, feet and the view | accepted | 2026-11-30 |
+| [0026](0026-league-tracking-teaches.md) | League tracking teaches and judges, and never feeds a result | accepted | 2026-11-30 |
+| [0027](0027-play-data-choices.md) | Play data choices: unseen men, names, events, the ball and arms | accepted | 2026-11-30 |
 
 Decisions 0005 to 0013 come from HANDOFF.md's "What has been measured and
 rejected" list (recorded 2026-11-24, evidence word for word). Many more
