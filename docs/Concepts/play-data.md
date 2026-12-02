@@ -13,7 +13,7 @@ Layer 1's single output: one versioned folder per play locating every object on 
 
 ## Today
 
-- The format is built and tested on made-up data (stage 1, 2026-12-02): per joint and frame, the position, an error with direction, which cameras read it, shares and moves. Labels are worked out on read. [How to use it](../Reference/play-data-format.md); [design](../Superpowers/specs/2026-12-02-play-data-format-design.md).
+- The format is built and tested on made-up data (stage 1, 2026-12-02): per joint and frame, the position, an error with direction, which cameras read it and how far apart they were, shares and moves, and the head headings read from the film ([0028](../Decisions/0028-play-data-format-questions.md)). Labels are worked out on read. [How to use it](../Reference/play-data-format.md); [design](../Superpowers/specs/2026-12-02-play-data-format-design.md).
 - Nothing in the pipeline writes it yet. A play's results are still spread over stage files: `cameras.npz`, `tracks.parquet`, `poses_*.json` (Python pickles), `identity_resolved.pkl`, `ball.json`.
 - Today's viewer export (`05k --export-joints`) converts into it, with every row Unknown: it records no cameras or errors.
 - A [remote run](../Reference/remote-runs.md) keeps these files on the PC, in one folder per code version. They are never published.

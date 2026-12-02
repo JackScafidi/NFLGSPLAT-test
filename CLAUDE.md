@@ -2,8 +2,7 @@
 
 Two synced broadcast clips of an NFL play (sideline + endzone) in. Out: a clean
 3D recreation of the play, plus play data locating every player's body, head,
-hands and feet, the ball and the referees on every frame. Layers 1 (extraction)
-and 4 (viewing) come first; 2 (store) and 3 (analysis) later.
+hands and feet, the ball and the referees on every frame.
 
 Status: [docs/STATE.md](docs/STATE.md). Notes: [docs/Home.md](docs/Home.md).
 Plan: [Foundations plan](https://claude.ai/artifact/K7SoiabWPzAFs2HgP2Ekpz).
@@ -33,6 +32,8 @@ ruff check nfl_gsplat tests scripts
 - Before trying an idea, read that subject's `docs/Findings/*/*-did-not-work.md`.
 - Write each decision, measurement, finding or state change to its note in the
   same turn; journal each milestone.
+- Every PR updates each note it makes false: `STATE.md`, concepts' "Today",
+  statuses, indexes.
 - [Machine settings](docs/Reference/machine-settings.md),
   [plugins](docs/Reference/claude-plugins.md).
 
