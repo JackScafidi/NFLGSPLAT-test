@@ -1,6 +1,6 @@
 ---
 type: state
-date: 2026-11-30
+date: 2026-12-01
 as-of-work: 2026-09-26 (play 1, v122)
 ---
 
@@ -67,6 +67,9 @@ foundations, then the play data contract, measurement, every object, breadth.
 Decided 2026-11-30, not built: the camera data decides, and rules only weigh in ([0022](Decisions/0022-camera-data-decides.md)
 to [0027](Decisions/0027-play-data-choices.md)). The order is in the
 [build stages](Superpowers/plans/2026-11-30-foundations-build-stages.md).
+
+**Now:** stage 1, the play data format, is being discussed with the owner before any build.
+Choice 1 of 5 waits for an answer: [draft design](Superpowers/specs/2026-12-01-play-data-format-design.md).
 
 First blocker: play 1's inputs aren't on this PC. They're being downloaded
 again; see [the checklist](Reference/play-1-inputs.md).

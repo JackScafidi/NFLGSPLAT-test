@@ -2,7 +2,7 @@
 type: concept
 kind: stage
 status: not built
-updated: 2026-11-30
+updated: 2026-12-01
 ---
 
 # Play data
@@ -15,7 +15,7 @@ Layer 1's single output: one versioned folder per play locating every object on 
 
 - Not built. Today a play's results are spread over stage files: `cameras.npz`, `tracks.parquet`, `poses_*.json` (Python pickles), `identity_resolved.pkl`, `ball.json`.
 - A [remote run](../Reference/remote-runs.md) keeps these files on the PC, in one folder per code version. They are never published.
-- The format is proposed in the Foundations plan (the Layer 1 output section).
+- The format is being settled with the owner: [draft design](../Superpowers/specs/2026-12-01-play-data-format-design.md). It replaces the Foundations plan's Layer 1 output section, which breaks five settled choices.
 
 ## Where in the code
 

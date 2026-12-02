@@ -1,6 +1,6 @@
 ---
 type: index
-updated: 2026-11-30
+updated: 2026-12-01
 ---
 
 # Journal
@@ -12,6 +12,7 @@ New note: copy [the template](../Templates/journal-entry.md).
 
 | Date | Entry |
 | --- | --- |
+| 2026-12-01 | [Stage 1 under discussion](2026-12-01-stage-1-under-discussion.md) |
 | 2026-11-30 | [Remote runs: built, and proven with stand-in jobs](2026-11-30-remote-runs-built.md) |
 | 2026-11-29 | [Remote runs: design and PC setup](2026-11-29-remote-runs-setup.md) |
 | 2026-11-25 | [Pipeline runner: the core](2026-11-25-pipeline-runner-core.md) |
