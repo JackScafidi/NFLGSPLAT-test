@@ -1,7 +1,7 @@
 ---
 type: plan
 date: 2026-11-30
-status: approved 2026-12-02; stage 1 in progress
+status: approved 2026-12-02; stage 1 done (PR 14), stage 2 next
 ---
 
 # Build stages from the settled foundations

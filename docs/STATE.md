@@ -1,6 +1,6 @@
 ---
 type: state
-date: 2026-11-30
+date: 2026-12-02
 as-of-work: 2026-09-26 (play 1, v122)
 ---
 
@@ -31,7 +31,7 @@ location on every frame out.
 
 | Layer | State |
 | --- | --- |
-| 1, extraction ([play data](Concepts/play-data.md)) | Works for play 1 through `scripts/pipeline_play.sh` (about 30 stages, two Python environments). Machine paths and interpreters now come from `local.yaml` ([0014](Decisions/0014-machine-settings-layer.md)); the two environments aren't built on this PC yet. No single play-data output. |
+| 1, extraction ([play data](Concepts/play-data.md)) | Works for play 1 through `scripts/pipeline_play.sh` (about 30 stages, two Python environments). Machine paths and interpreters now come from `local.yaml` ([0014](Decisions/0014-machine-settings-layer.md)); the two environments aren't built on this PC yet. The [play data format](Reference/play-data-format.md) is built (stage 1), but the pipeline doesn't write it yet. |
 | 4, viewing ([render and viewer](Concepts/render-and-viewer.md)) | 1080p render (`scripts/05k_render_hifi.py`) and the browser viewer (`viewer/play_room.html`, hardcoded to play 1). |
 | 2 and 3 | Not started, by decision ([0002](Decisions/0002-layers-1-and-4-first.md)). |
 
@@ -64,9 +64,11 @@ Known defects, in the order a viewer would notice them:
 The [Foundations plan](https://claude.ai/artifact/K7SoiabWPzAFs2HgP2Ekpz):
 foundations, then the play data contract, measurement, every object, breadth.
 
-Decided 2026-11-30, not built: the camera data decides, and rules only weigh in ([0022](Decisions/0022-camera-data-decides.md)
+Decided 2026-11-30: the camera data decides, and rules only weigh in ([0022](Decisions/0022-camera-data-decides.md)
 to [0027](Decisions/0027-play-data-choices.md)). The order is in the
-[build stages](Superpowers/plans/2026-11-30-foundations-build-stages.md).
+[build stages](Superpowers/plans/2026-11-30-foundations-build-stages.md). Stage 1, the play data
+format, is built and merged (2026-12-02, with [0028](Decisions/0028-play-data-format-questions.md));
+next is stage 2, before and after: keep the body at each step and write what each moved.
 
 First blocker: play 1's inputs aren't on this PC. They're being downloaded
 again; see [the checklist](Reference/play-1-inputs.md).
