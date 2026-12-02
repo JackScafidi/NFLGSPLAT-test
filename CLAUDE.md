@@ -31,6 +31,8 @@ ruff check nfl_gsplat tests scripts
 - Start at `STATE.md` or a folder's index, and open only the note you need. Never
   open one over 2,000 words whole (`wc -w` first). Skip `docs/Archive/` in searches.
 - Before trying an idea, read that subject's `docs/Findings/*/*-did-not-work.md`.
+- Write each decision, measurement, finding or state change to its note in the
+  same turn; journal each milestone.
 - [Machine settings](docs/Reference/machine-settings.md),
   [plugins](docs/Reference/claude-plugins.md).
 

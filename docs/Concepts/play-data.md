@@ -1,25 +1,27 @@
 ---
 type: concept
 kind: stage
-status: not built
-updated: 2026-11-30
+status: format built, not yet written by the pipeline
+updated: 2026-12-02
 ---
 
 # Play data
 
 Layer 1's single output: one versioned folder per play locating every object on every frame, with how each value was obtained. The render and viewer read nothing else.
 
-**Pipeline stage** · status: **not built**
+**Pipeline stage** · status: **format built (stage 1); the pipeline does not write it yet**
 
 ## Today
 
-- Not built. Today a play's results are spread over stage files: `cameras.npz`, `tracks.parquet`, `poses_*.json` (Python pickles), `identity_resolved.pkl`, `ball.json`.
+- The format is built and tested on made-up data (stage 1, 2026-12-02): per joint and frame, the position, an error with direction, which cameras read it, shares and moves. Labels are worked out on read. [How to use it](../Reference/play-data-format.md); [design](../Superpowers/specs/2026-12-02-play-data-format-design.md).
+- Nothing in the pipeline writes it yet. A play's results are still spread over stage files: `cameras.npz`, `tracks.parquet`, `poses_*.json` (Python pickles), `identity_resolved.pkl`, `ball.json`.
+- Today's viewer export (`05k --export-joints`) converts into it, with every row Unknown: it records no cameras or errors.
 - A [remote run](../Reference/remote-runs.md) keeps these files on the PC, in one folder per code version. They are never published.
-- The format is proposed in the Foundations plan (the Layer 1 output section).
 
 ## Where in the code
 
-- Not built yet. Its inputs are written by `scripts/08b_export_play_dir.py`, `05f`, `05p`, `08c` and `08y`.
+- `nfl_gsplat/play_data/`: the format, its checks, `labels()` and `from_viewer_json()`. Tests: `tests/test_play_data.py`.
+- The inputs a full export will draw on are written by `scripts/08b_export_play_dir.py`, `05f`, `05p`, `08c` and `08y`.
 
 ## Notes
 
@@ -29,4 +31,4 @@ Layer 1's single output: one versioned folder per play locating every object on 
 
 ## Next
 
-Write the format down, export play 1 into it, and make Layer 4 read only it. See the [Foundations plan](https://claude.ai/artifact/K7SoiabWPzAFs2HgP2Ekpz).
+Stage 2 records what each step moves; stage 8 converts play 1's real export; later stages fill the errors, shares and names. Then Layer 4 reads only this. See the [build stages](../Superpowers/plans/2026-11-30-foundations-build-stages.md).
