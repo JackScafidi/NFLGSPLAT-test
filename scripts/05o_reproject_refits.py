@@ -6,14 +6,15 @@ calibrated cameras (05n). Both feed the same SMPL-X refit (05f). Neither
 has ground truth, but both refits can be projected back into both
 cameras and compared with the detector keypoints -- independent 2-D
 evidence for either. Lower pixel error in BOTH views is the win; the
-recovered stature against the roster (known to the inch, constrains
-nothing upstream) is the second ruler.
+lower ankle's height above the turf is the second ruler. (A third, the
+recovered stature against the roster, was planned but never run. It
+would now be circular: 05p sizes each body from the roster height.)
 
 WHAT. For each refit blob: forward kinematics of (betas -> rest skeleton,
 body_pose, global_orient, transl) to the 22 body joints, projected into
 each camera at that frame, error against the keypoints mapped to SMPL-X
 order (05n's mapping). Prints median px per view and per joint group, and
-ankle-to-head stature vs roster. Runs in the SMPL-X env.
+the lower ankle's height above the turf. Runs in the SMPL-X env.
 
 USAGE:
   python scripts/05o_reproject_refits.py --play-dir P --refits P/poses_refit.json P/poses_refit_tri.json
