@@ -1,6 +1,6 @@
 ---
 type: index
-updated: 2026-11-29
+updated: 2026-12-02
 ---
 
 # Decisions
@@ -38,6 +38,7 @@ New note: copy [the template](../Templates/decision.md).
 | [0025](0025-motion-choices.md) | Motion choices: the weighing step, set men, feet and the view | accepted | 2026-11-30 |
 | [0026](0026-league-tracking-teaches.md) | League tracking teaches and judges, and never feeds a result | accepted | 2026-11-30 |
 | [0027](0027-play-data-choices.md) | Play data choices: unseen men, names, events, the ball and arms | accepted | 2026-11-30 |
+| [0028](0028-play-data-format-questions.md) | Play data format: what Measured means, the error number, gaze | accepted | 2026-12-02 |
 
 Decisions 0005 to 0013 come from HANDOFF.md's "What has been measured and
 rejected" list (recorded 2026-11-24, evidence word for word). Many more

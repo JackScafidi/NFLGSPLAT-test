@@ -20,5 +20,30 @@
     "data@knowledge-work-plugins": true,
     "design@knowledge-work-plugins": true,
     "engineering@knowledge-work-plugins": true
+  },
+  "hooks": {
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "shell": "bash",
+            "command": "cat \"$CLAUDE_PROJECT_DIR/.claude/hooks/pre-compact.md\""
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "shell": "bash",
+            "command": "cat \"$CLAUDE_PROJECT_DIR/.claude/hooks/after-compact.md\""
+          }
+        ]
+      }
+    ]
   }
 }

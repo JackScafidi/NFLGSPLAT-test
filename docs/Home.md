@@ -22,7 +22,7 @@ ball and the referees out, on every frame.
 | `Decisions/` | One note per decision: what was chosen, why, what it rules out | [Decisions](Decisions/Decisions.md) |
 | `Journal/` | Dated notes on work left unfinished or unproven (one per session until 2026-11-30) | [Journal](Journal/Journal.md) |
 | `Plays/` | One note per play: clips, situation, status | [Plays](Plays/Plays.md) |
-| `Reference/` | How-tos and facts to look up | [Pipeline](Reference/pipeline.md), [Play 1's inputs](Reference/play-1-inputs.md), [Remote runs](Reference/remote-runs.md), [Machine settings](Reference/machine-settings.md), [Claude plugins](Reference/claude-plugins.md), [Working method](Reference/working-method.md), [The old environment](Reference/environment-2026-09.md), [All-22 download](Reference/nfl-pro-all22-download.md), [NFL tracking data](Reference/nfl-tracking-data.md) |
+| `Reference/` | How-tos and facts to look up | [Pipeline](Reference/pipeline.md), [Play 1's inputs](Reference/play-1-inputs.md), [Play data format](Reference/play-data-format.md), [Remote runs](Reference/remote-runs.md), [Machine settings](Reference/machine-settings.md), [Claude plugins](Reference/claude-plugins.md), [Working method](Reference/working-method.md), [The old environment](Reference/environment-2026-09.md), [All-22 download](Reference/nfl-pro-all22-download.md), [NFL tracking data](Reference/nfl-tracking-data.md) |
 | `Superpowers/` | Design specs and plans in use | [Specs and plans](Superpowers/Specs-and-plans.md) |
 | `Archive/` | Out-of-date notes, kept for search | [Archive](Archive/Archive.md) |
 | `Templates/` | Templates for new notes (Obsidian: *Insert template*) | folder |

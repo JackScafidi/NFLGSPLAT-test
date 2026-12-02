@@ -102,6 +102,7 @@ kp_eval/
 # agent tooling scratch
 .claude/*
 !.claude/settings.json
+!.claude/hooks/
 .claude-flow/
 .venv-smplx/
 third_party/

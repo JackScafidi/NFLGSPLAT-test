@@ -1,6 +1,6 @@
 ---
 type: index
-updated: 2026-11-30
+updated: 2026-12-02
 ---
 
 # Specs and plans
@@ -16,7 +16,8 @@ findings note with what was tried, measured, learned and kept, linking to it.
 
 | Date | Spec | Plan |
 | --- | --- | --- |
-| 2026-11-30 | decisions 0022 to 0027 | [Build stages from the foundations](plans/2026-11-30-foundations-build-stages.md) (proposed) |
+| 2026-12-02 | [Play data format](specs/2026-12-02-play-data-format-design.md) (proposed; stage 1) | the build stages below |
+| 2026-11-30 | decisions 0022 to 0027 | [Build stages from the foundations](plans/2026-11-30-foundations-build-stages.md) (approved 2026-12-02) |
 | 2026-11-30 | none | [Motion, then play data](plans/2026-11-30-motion-and-play-data-stages.md) (superseded) |
 | 2026-11-29 | [Remote runs](specs/2026-11-29-remote-runs-design.md) (accepted) | [plan](plans/2026-11-29-remote-runs.md) |
 | 2026-11-25 | [Pipeline runner](specs/2026-11-25-pipeline-runner-design.md) (accepted; stage list open) | none yet |
