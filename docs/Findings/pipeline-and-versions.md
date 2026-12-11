@@ -1,7 +1,7 @@
 ---
 type: findings
 topic: pipeline-and-versions
-notes: 13
+notes: 14
 ---
 
 # Pipeline runs and versions
@@ -25,6 +25,7 @@ where. Word counts are of the original text.
 | 2026-09-07 | [v9, v10 and v11, and the stage order since feabdfc](pipeline-and-versions/2026-09-07-v9-v10-and-v11-and-the-stage-order-since-feabdfc.md) | 737 |
 | 2026-09-08 | [V23: the user's four notes on v22](pipeline-and-versions/2026-09-08-v23-the-users-four-notes-on-v22.md) | 975 |
 | 2026-09-10 | [Where play 1 stands at v31](pipeline-and-versions/2026-09-10-where-play-1-stands-at-v31.md) | 222 |
+| 2026-09-10 | [Open items on 10 September (moved from STATE.md)](pipeline-and-versions/2026-09-10-open-items-on-10-september.md) | 665 |
 | 2026-09-22 | [Resume notes of 22 September: the chain never died](pipeline-and-versions/2026-09-22-resume-notes-of-22-september-the-chain-never-died.md) | 1142 |
 | 2026-09-22 | [v97 and v98](pipeline-and-versions/2026-09-22-v97-and-v98.md) | 633 |
 | 2026-09-24 | [v108, v109 and v110](pipeline-and-versions/2026-09-24-v108-v109-and-v110.md) | 703 |

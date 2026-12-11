@@ -21,7 +21,7 @@ word for word; the untouched originals are in the [Archive](../Archive/Archive.m
 | [Ball and play events](ball-and-play-events.md) | The snap, the release and the catch, the ball's path, and when the play is dead | 8 |
 | [Render and viewer](render-and-viewer.md) | The 3D render and the browser viewer: first-person view, gear and the stadium backdrop | 6 |
 | [Rulers](rulers.md) | The measurements used to judge a change: plausibility rulers, the count of bodies per team (census), overlays, and the footage as the final judge | 11 |
-| [Pipeline runs and versions](pipeline-and-versions.md) | Pipeline runs and stage order, and play 1's version history with each version's measured state | 13 |
+| [Pipeline runs and versions](pipeline-and-versions.md) | Pipeline runs and stage order, and play 1's version history with each version's measured state | 14 |
 
 - **Find something:** search this folder for a term, or sort file names by date. Skip
   `Archive/`: it holds the same text again.

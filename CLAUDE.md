@@ -1,8 +1,8 @@
 # NFLGSPLAT
 
 Two synced broadcast clips of an NFL play (sideline + endzone) in. Out: a clean
-3D recreation of the play, plus play data locating every player's body, head,
-hands and feet, the ball and the referees on every frame.
+3D recreation, plus play data locating every player's body, head, hands and
+feet, the ball and the referees on every frame.
 
 Status: [docs/STATE.md](docs/STATE.md). Notes: [docs/Home.md](docs/Home.md).
 Plan: [Foundations plan](https://claude.ai/artifact/K7SoiabWPzAFs2HgP2Ekpz).
@@ -27,9 +27,11 @@ ruff check nfl_gsplat tests scripts
 ## Reading and writing notes
 
 - Before writing a note, read [docs/CLAUDE.md](docs/CLAUDE.md).
-- Start at `STATE.md` or a folder's index, and open only the note you need. Never
-  open one over 2,000 words whole (`wc -w` first). Skip `docs/Archive/` in searches.
-- Before trying an idea, read that subject's `docs/Findings/*/*-did-not-work.md`.
+- Open the question's index, then one note. In `docs/`: state and next,
+  `STATE.md`; tried yet, `Findings/Findings.md` (before an idea,
+  `*-did-not-work.md`); why, `Decisions/Decisions.md`; how to, `Home.md`; a
+  play, `Plays/Plays.md`. Open no note over 2,000 words whole (`wc -w`
+  first). Skip `docs/Archive/` in searches.
 - Write each decision, measurement, finding or state change to its note in the
   same turn; journal each milestone.
 - Every PR updates each note it makes false: `STATE.md`, concepts' "Today",
