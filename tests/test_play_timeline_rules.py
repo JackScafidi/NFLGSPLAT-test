@@ -122,3 +122,16 @@ def test_keypoint_confidence_keeps_the_best_camera_per_rotation():
     assert np.isnan(both[2]) and np.isnan(both[11])                        # spine, neck: no keypoint vouches
     assert set(tlm.CONF_GATE_KEYPOINT) == {0, 1, 3, 4, 6, 7, 15, 16, 17, 18, 19, 20}
     assert pt.keypoint_confidence(kdf[kdf.cam == "nowhere"]) == {}
+
+
+def test_a_corrupt_identity_cache_raises_instead_of_reading_as_empty(tmp_path):
+    import pickle
+
+    import pytest
+
+    from nfl_gsplat.render.play_timeline import _line_of_scrimmage, _teams
+
+    (tmp_path / "identity_resolved.pkl").write_bytes(b"not a pickle")
+    for read in (_teams, _line_of_scrimmage):
+        with pytest.raises(pickle.UnpicklingError):
+            read(tmp_path)

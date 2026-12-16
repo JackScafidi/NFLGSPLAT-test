@@ -106,10 +106,8 @@ def _teams(play_dir):
     f = Path(play_dir) / "identity_resolved.pkl"
     if not f.exists():
         return {}
-    try:
-        merged = pickle.load(open(f, "rb")).get("merged", {})
-    except Exception:                                    # noqa: BLE001
-        return {}
+    with f.open("rb") as fh:                             # a corrupt cache raises; re-run 08c
+        merged = pickle.load(fh).get("merged", {})
     return {int(k): getattr(v, "team", None) for k, v in merged.items()}
 
 
@@ -120,10 +118,8 @@ def _line_of_scrimmage(play_dir):
     f = Path(play_dir) / "identity_resolved.pkl"
     if not f.exists():
         return None
-    try:
-        return pickle.load(open(f, "rb")).get("line_of_scrimmage")
-    except Exception:                                    # noqa: BLE001 - a cache without the block
-        return None
+    with f.open("rb") as fh:                             # a corrupt cache raises; re-run 08c
+        return pickle.load(fh).get("line_of_scrimmage")
 
 
 def ankle_ground(kdf, tracks, *, z: float = ANKLE_Z_M, min_conf: float = ANKLE_MIN_CONF, frame_shift=None) -> dict:
