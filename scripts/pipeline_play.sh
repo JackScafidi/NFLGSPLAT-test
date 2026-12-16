@@ -113,6 +113,7 @@ if [ "$FRESH" = 1 ]; then
         "$P/poses_refit.json" "$P/poses_refit_fused.json" "$P/identity_resolved.pkl" "$P/identity_unnamed.pkl" "$P/identity_fused.pkl" \
         "$P/tracks_identity.parquet" "$P/tracks_unsplit.parquet" "$P/cameras_relative.npz" "$P/field_offset.json" \
         "$P/clip_offset.json" "$P/keypoints_2d.parquet"
+  rm -rf "$P/poses_sideline.json.shards" "$P/poses_endzone.json.shards"   # 05c's unfinished batches
 fi
 
 if [ "$FROM_PAINT" = 1 ] && ! done_ paint; then
@@ -163,6 +164,7 @@ if ! done_ endzone; then
      2>&1 | grep -v "Warning\|warn" | grep -E "cameras:|linked|tracks.parquet" || fail endzone-export
   rm -f "$P"/.done_pose_s "$P"/.done_pose_e "$P"/.done_identity "$P"/.done_keypoints "$P"/.done_tri "$P"/.done_fuse "$P"/.done_refit "$P"/.done_refit_ez "$P"/.done_hifi "$P"/.done_render \
         "$P/poses_sideline.json" "$P/poses_endzone.json"
+  rm -rf "$P/poses_sideline.json.shards" "$P/poses_endzone.json.shards"
   mark endzone
 fi
 

@@ -13,6 +13,8 @@ from pathlib import Path
 import pytest
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "05c_pose_play.py"
+# The resume logic lives in the checkpoint module since it was made atomic.
+CHECKPOINT = Path(__file__).resolve().parents[1] / "nfl_gsplat" / "pose" / "pose_checkpoint.py"
 
 
 def test_the_script_exposes_a_resume_flag():
@@ -50,12 +52,12 @@ def test_a_truncated_checkpoint_does_not_raise_the_obvious_exception(tmp_path):
     with pytest.raises(Exception) as exc:      # noqa: B017 - the type IS the point
         pickle.load(open(out, "rb"))
     assert not isinstance(exc.value, (EOFError, pickle.UnpicklingError))
-    # ... so 05c has to catch broadly rather than by type.
-    assert "noqa: BLE001" in SCRIPT.read_text(encoding="utf-8")
+    # ... so 05c's checkpoint has to catch broadly rather than by type.
+    assert "noqa: BLE001" in CHECKPOINT.read_text(encoding="utf-8")
 
 
 def test_a_checkpoint_for_the_other_camera_must_not_be_merged():
     """Mixing two cameras in one cache would corrupt every placement built from
     it, and nothing downstream could detect the mixture."""
     assert ("Refusing to mix two cameras in one cache"
-            in SCRIPT.read_text(encoding="utf-8"))
+            in CHECKPOINT.read_text(encoding="utf-8"))
