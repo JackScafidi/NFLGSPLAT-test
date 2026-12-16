@@ -10,8 +10,10 @@ Replaces the world-mode preview for the deliverable. Per frame:
   bodies     SMPL-X forward per player, feet on the turf under the pelvis
   look       fitted appearance (05i) where a player has one, else the team
              colour; the procedural field in the rule-book frame
-  render     compositing.splat_torch on the GPU, the whole scene, 1920x1080,
-             sparse front-to-back compositing (no CUDA toolkit needed)
+  render     compositing.frame_renderer: --backend torch (compositing.splat_torch,
+             sparse front-to-back compositing, no compiled kernels; default) or
+             --backend gsplat (gsplat's CUDA kernels from a prebuilt wheel,
+             antialiased by default), the whole scene, 1920x1080
   output     PNG per rendered frame and an mp4 at the source rate / stride
 
 Runs in the smplx env (SMPL-X forward; torch with CUDA).
@@ -146,7 +148,21 @@ def main() -> None:
     ap.add_argument("--throw-hand", default="R", choices=["R", "L"], help="the passer's throwing hand")
     ap.add_argument("--no-resume", dest="resume", action="store_false",
                     help="re-render frames whose PNG already exists (default: skip them)")
+    ap.add_argument("--backend", default="torch", choices=["torch", "gsplat"],
+                    help="rasteriser (compositing.frame_renderer): torch = splat_torch, no compiled kernels; "
+                         "gsplat = gsplat's CUDA kernels, needs a prebuilt gsplat wheel and --device cuda")
+    ap.add_argument("--rasterize-mode", default=None, choices=["classic", "antialiased"],
+                    help="classic: 3DGS, --eps2d px^2 added to every splat's 2-D covariance, which widens thin "
+                         "limbs; antialiased: the Mip-Splatting 2-D filter, the same blur with the opacity "
+                         "scaled so coverage is conserved. Default: classic for torch (output unchanged), "
+                         "antialiased for gsplat")
+    ap.add_argument("--eps2d", type=float, default=0.3,
+                    help="screen-space low-pass variance, px^2 (3DGS and gsplat 0.3; Mip-Splatting used 0.1)")
     args = ap.parse_args()
+    from nfl_gsplat.compositing import frame_renderer as fr
+
+    # before the body model and the timeline load: an unusable backend fails in a second, not minutes in
+    args.rasterize_mode = fr.resolve(args.backend, args.device, args.rasterize_mode, args.eps2d)
     if args.export_joints is not None and args.no_render and args.resume:
         # the export is filled inside the frame loop; resume would skip every frame whose PNG exists and
         # write an empty file over the last good one (2026-09-22, the v95 joints)
@@ -156,7 +172,6 @@ def main() -> None:
     import smplx
     import torch
 
-    from nfl_gsplat.compositing import splat_torch as st
     from nfl_gsplat.compositing.merge_ply import batch_from_arrays
     from nfl_gsplat.compositing.mesh_to_gaussians import merge, mesh_to_gaussians
     from nfl_gsplat.compositing.preview_cpu import intrinsics, look_at
@@ -307,6 +322,9 @@ def main() -> None:
         return batch
 
     field = tune(field)
+    renderer = None if args.no_render else fr.FrameRenderer(
+        args.backend, device=args.device, rasterize_mode=args.rasterize_mode, eps2d=args.eps2d, static=field)
+    print(f"rasteriser: {args.backend}, {args.rasterize_mode}, eps2d {args.eps2d} px^2")
     centre = np.median(np.concatenate([np.stack([s.xy for s in tl.states[f]])
                                        for f in frames if f in tl.states]), axis=0)
     target = np.array([centre[0], centre[1], 1.0])
@@ -524,8 +542,7 @@ def main() -> None:
             for s in states:
                 body_batch(s, f)                          # fills the export and the holder's hands
             continue
-        scene = merge([field] + [body_batch(s, f) for s in states] + ([ball_batch(f)] if f in ball else []))
-        sp = st.SceneParams.from_batch(scene, device=args.device)
+        dynamic = [body_batch(s, f) for s in states] + ([ball_batch(f)] if f in ball else [])
         if path is not None and f in path:
             R_v, t_v = look_at(*path[f])
         if view_track is not None:
@@ -537,7 +554,7 @@ def main() -> None:
                 bg = torch.from_numpy(_sky.backdrop(np.asarray(K_v, float), np.asarray(R_v, float), np.asarray(t_v, float), args.width, args.height))
             else:
                 bg = (0.06, 0.06, 0.08)
-            img = st.render(sp, K_v, R_v, t_v, crop=(0, 0, args.width, args.height), background=bg)
+            img = renderer.render(dynamic, K_v, R_v, t_v, args.width, args.height, background=bg)
         frame = (255 * img.clamp(0, 1).cpu().numpy()).astype(np.uint8)
         if args.post_blur > 0:
             import cv2
