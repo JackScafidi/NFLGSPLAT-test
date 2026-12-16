@@ -62,6 +62,22 @@ def assign(det_boxes, track_boxes, *, min_iou: float = MIN_IOU):
     return out
 
 
+def load_tracks(play_dir: Path, ids=None) -> pd.DataFrame:
+    """``<play>/tracks.parquet`` rows that belong to a track (track_id >= 0),
+    only the given global ids when ``ids`` is set. Shared with 05m_keypoints_feet."""
+    df = pd.read_parquet(Path(play_dir) / "tracks.parquet")
+    df = df[df["track_id"] >= 0]
+    if ids:
+        df = df[df["global_player_id"].isin([int(v) for v in ids])]
+    return df
+
+
+def frame_boxes(g: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
+    """``(boxes [N, 4] x1 y1 x2 y2, global ids [N])`` of one camera frame's track rows."""
+    return (g[["bbox_x1", "bbox_y1", "bbox_x2", "bbox_y2"]].to_numpy(),
+            g["global_player_id"].to_numpy())
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--play-dir", required=True, type=Path)
@@ -79,10 +95,7 @@ def main() -> None:
     from ultralytics import YOLO
 
     P = args.play_dir
-    df = pd.read_parquet(P / "tracks.parquet")
-    df = df[df["track_id"] >= 0]
-    if args.ids:
-        df = df[df["global_player_id"].isin([int(v) for v in args.ids])]
+    df = load_tracks(P, args.ids)
     model = YOLO(str(args.weights))
     rows = []
     t0 = time.time()
@@ -112,8 +125,7 @@ def main() -> None:
             kp = res.keypoints.xy.cpu().numpy()                      # [D, 17, 2]
             kc = res.keypoints.conf.cpu().numpy() if res.keypoints.conf is not None \
                 else np.ones(kp.shape[:2], np.float32)
-            tb = g[["bbox_x1", "bbox_y1", "bbox_x2", "bbox_y2"]].to_numpy()
-            pids = g["global_player_id"].to_numpy()
+            tb, pids = frame_boxes(g)
             j = assign(det_boxes, tb)
             for d in range(len(det_boxes)):
                 if j[d] < 0:
