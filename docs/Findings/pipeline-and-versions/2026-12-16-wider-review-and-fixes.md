@@ -13,8 +13,8 @@ confirmed there are fixed with tests (PR JackScafidi/NFLGSPLAT-test#31); nothing
 ## Tried
 
 Gemini (`gemini-4-hydrogen-xhigh`, read-only) read 14 areas of the code; Claude checked findings
-against the cited lines before fixing. Two areas were not reviewed (Gemini's quota):
-`scripts/08*`-`09*`, and `pipeline_play.sh` with `configs/` and `envs/`.
+against the cited lines before fixing. `scripts/08*`-`09*` and `pipeline_play.sh` with `configs/` and `envs/` were read last, after
+Gemini's quota came back.
 
 ## Measured
 
@@ -42,6 +42,18 @@ on the old code.
 | `tracking/relabel`, `jersey_ocr` | Dropped twin poses kept under id -1; a machine path in an error; an unopenable clip read no numbers silently |
 | `remote/pc/jobs` | Attachment digests not checked |
 | `fetch_nflverse_rosters`, `07m`, `diag_calib` | Defaults ignored the settings (diagnostic frames went to `/tmp`) |
+
+## Fixed from the last two areas
+
+`08y` crashed when the passer went unposed for two frames; `09k` on a null down frame; `08p`
+looked keypoints up by the wrong id; `08n` failed when bodies only stood still after the snap;
+`09c` applied the clip offset twice and `09e` handed `08za` frames on the wrong clock; `09l` saved
+a model NumPy 1 could not load; the endzone stage ignored `GRID_PX`; `--fresh` reused old rendered
+frames and old-id keypoints; two remote example settings. No script has been run on a play.
+
+Left to other open pull requests: the season, names kept by cut tracks, `08v`'s sideline rule and
+`08c`'s stale ids. Still open: `tracks.parquet.preswitches` is overwritten on a resumed switches
+stage, `envs/environment_smplx.yml` lacks imageio, and the render never reads 08f's teams.
 
 ## Open: read in the code, not fixed
 
