@@ -152,3 +152,13 @@ def test_upscale_reaches_the_reader():
     read_jerseys(_frames(), wanted, reader=big, min_conf=0.1, upscale=4.0)
     assert big.crops[0][0] == 2 * small.crops[0][0]
     assert big.crops[0][1] == 2 * small.crops[0][1]
+
+
+def test_a_clip_that_cannot_be_opened_raises_instead_of_reading_no_numbers(tmp_path):
+    import pytest
+
+    from nfl_gsplat.errors import SetupError
+    from nfl_gsplat.tracking.jersey_ocr import _read_frame
+
+    with pytest.raises(SetupError):
+        _read_frame(tmp_path / "missing.mp4", 0)
