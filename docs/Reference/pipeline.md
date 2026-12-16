@@ -74,7 +74,12 @@ hifi      scripts/05k_render_hifi.py          THE DELIVERABLE: render.timeline g
                                               --fov 50 (dolly on the smoothed centroid, ~16 s/frame;
                                               the 34 m camera is 10 s, a 20 m one 50 s); --uniforms
                                               (synthetic kit by region, THE look); --pads (shoulders
-                                              out) judged on a frame: negligible at 150 px, off
+                                              out) judged on a frame: negligible at 150 px, off;
+                                              --field-mode warp (default splat) draws the field per
+                                              pixel through the ground homography, mip-mapped
+                                              (render.field_warp), and splats only bodies and ball
+                                              over it: no dark lattice up close, no far moire; 960x540
+                                              CPU 0.28 s vs 28 s for the field splats (2026-12-16)
 render    scripts/05d_render_play.py          preview, world mode: bodies at the fused placement with the
                                               fitted appearance (--fitted-appearance); CPU preview
                                               splatter; --ply-dir writes scene PLYs for 05h (gsplat)

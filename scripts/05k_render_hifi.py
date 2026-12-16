@@ -70,7 +70,8 @@ def play_start_frame(play_dir):
     return int(d["start"]) if d.get("start") is not None else None
 
 
-def main() -> None:
+def build_parser() -> argparse.ArgumentParser:
+    """05k's command line."""
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--play-dir", required=True, type=Path)
@@ -87,6 +88,11 @@ def main() -> None:
     ap.add_argument("--field-res-m", type=float, default=0.12)
     ap.add_argument("--field-texture", type=Path, default=None,
                     help="05l field_texture.npz (the footage's field); default procedural")
+    ap.add_argument("--field-mode", choices=["splat", "warp"], default="splat",
+                    help="how the field is drawn: 'splat' one flat Gaussian per texel in the scene (a dark "
+                         "lattice up close, aliasing far away); 'warp' the texture looked up per pixel through "
+                         "the ground homography, mip-mapped (render.field_warp), with the bodies and ball "
+                         "splatted over it. --splat-sigma/--splat-opacity then touch only the bodies")
     ap.add_argument("--device", default="cuda")
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--gait", action="store_true",
@@ -146,7 +152,11 @@ def main() -> None:
     ap.add_argument("--throw-hand", default="R", choices=["R", "L"], help="the passer's throwing hand")
     ap.add_argument("--no-resume", dest="resume", action="store_false",
                     help="re-render frames whose PNG already exists (default: skip them)")
-    args = ap.parse_args()
+    return ap
+
+
+def main() -> None:
+    args = build_parser().parse_args()
     if args.export_joints is not None and args.no_render and args.resume:
         # the export is filled inside the frame loop; resume would skip every frame whose PNG exists and
         # write an empty file over the last good one (2026-09-22, the v95 joints)
@@ -294,8 +304,19 @@ def main() -> None:
               f"({field_tex.shape[1]}x{field_tex.shape[0]} at {field_res} m)")
     else:
         field_tex, field_res = render_field_texture(res_m=args.field_res_m), args.field_res_m
-    f_xyz, f_rot, f_scale, f_opac, f_dc = texture_to_gaussians(field_tex, field_res)
-    field = batch_from_arrays(f_xyz, f_rot, f_scale, f_opac, np.asarray(f_dc, np.float32)[:, :, None])
+    field = None
+    field_pyr = None
+    if args.field_mode == "warp":
+        # the plane drawn per pixel through the ground homography; the bodies splat over it
+        from nfl_gsplat.field.procedural_field import texture_extent
+        from nfl_gsplat.render import field_warp as fwarp
+
+        field_extent = texture_extent()
+        field_pyr = fwarp.build_pyramid(field_tex, field_res, field_extent, device=args.device)
+        print(f"field: warped through the ground homography ({len(field_pyr.levels)} mip levels)")
+    else:
+        f_xyz, f_rot, f_scale, f_opac, f_dc = texture_to_gaussians(field_tex, field_res)
+        field = batch_from_arrays(f_xyz, f_rot, f_scale, f_opac, np.asarray(f_dc, np.float32)[:, :, None])
 
     def tune(batch):
         """--splat-sigma / --splat-opacity applied to a batch in place."""
@@ -306,7 +327,8 @@ def main() -> None:
             batch.opacity[:] = np.log(a / (1 - a))
         return batch
 
-    field = tune(field)
+    if field is not None:
+        field = tune(field)
     centre = np.median(np.concatenate([np.stack([s.xy for s in tl.states[f]])
                                        for f in frames if f in tl.states]), axis=0)
     target = np.array([centre[0], centre[1], 1.0])
@@ -511,6 +533,17 @@ def main() -> None:
         verts, bfaces, colours = ball_mesh(xyz, v)
         return tune(mesh_to_gaussians(verts, bfaces, colour=colours))
 
+    field_cache: dict = {}       # the warped field of the last camera pose: a still camera draws it once
+
+    def field_background(K, R, t, bg):
+        """The warped field over ``bg`` for this camera, cached on the pose (and the sky, which follows it)."""
+        key = (np.asarray(K, float).tobytes(), np.asarray(R, float).tobytes(), np.asarray(t, float).tobytes())
+        if key not in field_cache:
+            field_cache.clear()
+            field_cache[key] = fwarp.draw_field(field_pyr, field_res, field_extent, K, R, t, args.width,
+                                                args.height, bg, args.device)[0]
+        return field_cache[key]
+
     args.out_dir.mkdir(parents=True, exist_ok=True)
     t0 = time.time()
     written = []
@@ -524,8 +557,10 @@ def main() -> None:
             for s in states:
                 body_batch(s, f)                          # fills the export and the holder's hands
             continue
-        scene = merge([field] + [body_batch(s, f) for s in states] + ([ball_batch(f)] if f in ball else []))
-        sp = st.SceneParams.from_batch(scene, device=args.device)
+        parts = ([field] if field is not None else []) + [body_batch(s, f) for s in states] \
+            + ([ball_batch(f)] if f in ball else [])
+        parts = [b for b in parts if b is not None and b.num_gaussians]
+        sp = st.SceneParams.from_batch(merge(parts), device=args.device) if parts else None
         if path is not None and f in path:
             R_v, t_v = look_at(*path[f])
         if view_track is not None:
@@ -537,7 +572,13 @@ def main() -> None:
                 bg = torch.from_numpy(_sky.backdrop(np.asarray(K_v, float), np.asarray(R_v, float), np.asarray(t_v, float), args.width, args.height))
             else:
                 bg = (0.06, 0.06, 0.08)
-            img = st.render(sp, K_v, R_v, t_v, crop=(0, 0, args.width, args.height), background=bg)
+            if field_pyr is not None:
+                bg = field_background(K_v, R_v, t_v, bg)
+            if sp is None:                          # warp mode on a frame with nobody drawn: the field alone
+                img = (bg if torch.is_tensor(bg) else torch.as_tensor(np.asarray(bg, np.float32))
+                       .expand(args.height, args.width, 3))
+            else:
+                img = st.render(sp, K_v, R_v, t_v, crop=(0, 0, args.width, args.height), background=bg)
         frame = (255 * img.clamp(0, 1).cpu().numpy()).astype(np.uint8)
         if args.post_blur > 0:
             import cv2

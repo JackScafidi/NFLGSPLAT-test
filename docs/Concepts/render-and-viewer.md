@@ -14,6 +14,7 @@ Layer 4: the 1080p render and the browser viewer that show the play from any ang
 ## Today
 
 - `scripts/05k_render_hifi.py` renders every body as Gaussians on the GPU, with a procedural field and stadium backdrop.
+- The field is one flat Gaussian per texel by default. `--field-mode warp` draws it instead as a texture looked up per pixel through the ground homography (`nfl_gsplat/render/field_warp.py`, mip-mapped), which removes the dark lattice between texels up close and the moire far away; the bodies and ball are splatted over it. Not yet the default.
 - A [remote run](../Reference/remote-runs.md) makes two renders: one on the footage's field, which stays on the PC, and one on the drawn field, which is published. Built, not yet run on a real play.
 - `viewer/play_room.html` reads a joints file and offers any angle and a first-person view; it is hardcoded to play 1.
 
@@ -21,7 +22,7 @@ Layer 4: the 1080p render and the browser viewer that show the play from any ang
 
 - `scripts/05k_render_hifi.py`
 - `nfl_gsplat/compositing/splat_torch.py`: the GPU rasteriser
-- `nfl_gsplat/render/`: `shade.py`, `sky.py`, `uniform.py`, `helmet.py`
+- `nfl_gsplat/render/`: `shade.py`, `sky.py`, `uniform.py`, `helmet.py`, `field_warp.py`
 - `viewer/play_room.html`
 
 ## Notes
