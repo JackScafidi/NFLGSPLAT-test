@@ -63,8 +63,12 @@ def test_play_timeline_reader_no_longer_defaults_to_zero(tmp_path):
 
 
 def test_no_other_code_parses_the_file():
-    """Every reader goes through load_clip_offset: grep the package and the scripts for a direct parse."""
-    pattern = re.compile(r"clip_offset\.json.*(read_text|json\.load|open\()|(read_text|json\.load|open\().*clip_offset\.json")
+    """Every reader goes through load_clip_offset: grep the package and the scripts for a direct parse,
+    or for the file's path built by hand (``P / "clip_offset.json"``), which a two-line read
+    (``off = P / "clip_offset.json"`` then ``json.loads(off.read_text())``) needs and the one-line
+    pattern alone does not see."""
+    pattern = re.compile(r"clip_offset\.json.*(read_text|json\.load|open\()|(read_text|json\.load|open\().*clip_offset\.json"
+                         r"|/\s*([\"'])clip_offset\.json\3")
     offenders = []
     for root in ("nfl_gsplat", "scripts"):
         for path in (REPO / root).rglob("*.py"):
