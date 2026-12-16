@@ -16,6 +16,9 @@
 #   check     scripts/08d --los-yards (prints rulers, LOS)            -> field_offset.json
 #   endzone_paint scripts/08l (the endzone camera on ITS paint: yard lines, hash columns, mount solved) -> cameras.npz
 #             (the from-players camera sat 40-85 px off the paint on play 1; original kept as cameras_endzone_players.npz)
+#   smooth    scripts/08zb --apply (each camera's path as one smooth pan/tilt/zoom on one tripod centre)
+#             -> cameras.npz (original kept as cameras_before_smooth.npz)  [SMOOTH_CAMERAS=1 only; a measured
+#             refusal leaves the cameras as solved and the chain goes on; not yet measured on a play]
 #   link      scripts/08b --cameras --pairing track --pair-gap 0       -> tracks.parquet (camera tracks keep ids)
 #   split     scripts/08k per-camera tracks cut where the kit changes for good -> tracks.parquet (+ _unsplit kept)
 #   identity  scripts/08c OCR -> 08i pairing by number/kit -> 08c --from-cache  -> tracks_identity.parquet, identity_resolved.pkl
@@ -129,7 +132,7 @@ fail() {
 # Until 2026-12 each stage cleared a hand-kept subset (link left split, repair,
 # twins, pair, switches, roles, refit_mono, teams, play_end and hifi marked done
 # after rewriting the tracks under them). A new stage goes into this list.
-STAGES=(paint export refine shift endzone check endzone_paint link split field
+STAGES=(paint export refine shift endzone check endzone_paint smooth link split field
         identity pose_s pose_e keypoints offset repair twins pair switches roles tri fuse refit
         refit_mono teams play_end refit_ez hifi render)
 invalidate_after() {
@@ -158,7 +161,7 @@ if [ "$FRESH" = 1 ]; then
   rm -f "$P"/.done_* "$P/poses_sideline.json" "$P/poses_endzone.json" "$P/poses_fused.json" \
         "$P/poses_refit.json" "$P/poses_refit_fused.json" "$P/identity_resolved.pkl" "$P/identity_unnamed.pkl" "$P/identity_fused.pkl" \
         "$P/tracks_identity.parquet" "$P/tracks_unsplit.parquet" "$P/cameras_relative.npz" "$P/field_offset.json" \
-        "$P/clip_offset.json" "$P/keypoints_2d.parquet"
+        "$P/clip_offset.json" "$P/keypoints_2d.parquet" "$P/cameras_before_smooth.npz"
   rm -rf "$P/poses_sideline.json.shards" "$P/poses_endzone.json.shards"   # 05c's unfinished batches
 fi
 
@@ -183,6 +186,7 @@ if [ "$FROM_PAINT" = 1 ] && ! done_ paint; then
   begin paint "paint solve (08)"
   "$PYN" scripts/08_reconstruct_all22.py --root "$ROOT" --sideline "$SIDE" --endzone "$END" --no-mirror-check ${SEED_FROM:+--seed-from "$SEED_FROM"} ${GRID_PX:+--max-grid-px "$GRID_PX"} \
      --out "$P/recon.npz" 2>&1 | keep | grep -v "Warning\|warn" | grep -E "candidate|rulers|pass the|gap  |reconciled  |player height|Error|Exit|refus" || fail paint
+  rm -f "$P/cameras_before_smooth.npz"   # a backup of cameras the new solve replaces
   mark paint
 fi
 
@@ -230,6 +234,8 @@ if ! done_ endzone; then
   # the pose caches are keyed by the track ids this export just replaced
   rm -f "$P/poses_sideline.json" "$P/poses_endzone.json"
   rm -rf "$P/poses_sideline.json.shards" "$P/poses_endzone.json.shards"   # 05c's unfinished batches
+  # cameras.npz is new: the backup of the old cameras (the smooth marker went with begin) is stale
+  rm -f "$P/cameras_before_smooth.npz"
   mark endzone
 fi
 
@@ -262,6 +268,28 @@ if ! done_ endzone_paint; then
   # ray miss 0.213 -> 0.135 m, ankles +0.33 -> +0.05 m, mount (60,0,20) -> (88,1,21).
   "$PYN" scripts/08l_endzone_paint.py --play-dir "$P" --apply 2>&1 | keep | grep -v "Warning\|warn" | grep -E "mount centre|players|rewritten|paint alone|Error|Traceback" || fail endzone_paint
   mark endzone_paint
+fi
+
+if ! done_ smooth && [ "${SMOOTH_CAMERAS:-0}" = 1 ]; then
+  # OPT-IN (SMOOTH_CAMERAS=1): every frame's camera is solved alone, so a still foot slides with
+  # the per-frame noise. 08zb fits one smooth fixed-mount path per camera and writes it only if the
+  # jitter drops and the median ground slide against the solved cameras stays under 3 px for both.
+  begin smooth "smooth each camera's path on one tripod (08zb --apply; refuses unless the jitter drops)"
+  out="$("$PYN" scripts/08zb_smooth_cameras.py --play-dir "$P" --apply 2>&1 | keep | grep -v "Warning\|warn" \
+     | grep -E "^smooth|rewritten|REFUSED|Error|Traceback")"
+  echo "$out"
+  if echo "$out" | grep -q "^rewritten"; then
+    # The cameras changed: every later stage reads them, and begin smooth has cleared their markers;
+    # the poses are keyed by the old per-camera ids, as after the endzone stage.
+    rm -f "$P/poses_sideline.json" "$P/poses_endzone.json"
+    rm -rf "$P/poses_sideline.json.shards" "$P/poses_endzone.json.shards"   # 05c's unfinished batches
+    log "smoothed cameras written; every later stage runs again"
+  elif echo "$out" | grep -q "^REFUSED"; then
+    log "smoothing REFUSED (not measured better); the cameras stay as solved"
+  else
+    fail smooth
+  fi
+  mark smooth
 fi
 
 if ! done_ link; then
