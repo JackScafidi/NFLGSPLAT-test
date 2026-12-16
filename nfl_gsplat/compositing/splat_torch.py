@@ -98,16 +98,8 @@ def covariance3d(scene: SceneParams) -> torch.Tensor:
     return M @ M.transpose(1, 2)
 
 
-def project(scene: SceneParams, K, R, t, *, return_aa: bool = False):
-    """``(means2d [N, 2], cov2d [N, 2, 2], depth [N])`` through a pinhole camera.
-
-    ``cov2d`` carries the PIXEL_EPS dilation. With ``return_aa`` a fourth
-    tensor ``[N]`` is returned: Mip-Splatting's opacity compensation
-    ``sqrt(det(S) / det(S + PIXEL_EPS I))`` (Yu et al., CVPR 2024, eq. 9),
-    ``S`` the undilated 2-D covariance. Scaling a Gaussian's opacity by it
-    keeps its integrated footprint ``opacity * 2 pi sqrt(det S)`` what it was
-    before the dilation, so a sub-pixel Gaussian no longer bloats.
-    """
+def project(scene: SceneParams, K, R, t):
+    """``(means2d [N, 2], cov2d [N, 2, 2], depth [N])`` through a pinhole camera."""
     dev = scene.xyz.device
     # K may be a tensor with gradient (the fit's principal-point shift).
     K = (K.to(dev, torch.float32) if torch.is_tensor(K)
@@ -126,31 +118,17 @@ def project(scene: SceneParams, K, R, t, *, return_aa: bool = False):
     ], 1)                                                       # [N, 2, 3]
     Sigma_c = Rc @ covariance3d(scene) @ Rc.T                   # [N, 3, 3]
     cov2d = J @ Sigma_c @ J.transpose(1, 2)
-    raw = cov2d
     cov2d = cov2d + PIXEL_EPS * torch.eye(2, device=dev)
-    if not return_aa:
-        return torch.stack([u, v], 1), cov2d, Xc[:, 2]
-    det_raw = raw[:, 0, 0] * raw[:, 1, 1] - raw[:, 0, 1] * raw[:, 1, 0]
-    det_dil = (cov2d[:, 0, 0] * cov2d[:, 1, 1] - cov2d[:, 0, 1] * cov2d[:, 1, 0]).clamp_min(1e-12)
-    # A degenerate (edge-on) Gaussian has det_raw ~ 0 or a rounding hair
-    # below; the floor keeps sqrt's gradient finite.
-    comp = torch.sqrt(torch.clamp(det_raw / det_dil, min=1e-12, max=1.0))
-    return torch.stack([u, v], 1), cov2d, Xc[:, 2], comp
+    return torch.stack([u, v], 1), cov2d, Xc[:, 2]
 
 
 def render(scene: SceneParams, K, R, t, *, crop, background=(0.10, 0.12, 0.14),
-           chunk: int = 2048, return_transmittance: bool = False, antialias: bool = False):
+           chunk: int = 2048, return_transmittance: bool = False):
     """``[h, w, 3]`` linear RGB of the crop ``(x0, y0, w, h)``, differentiable
     in colour, scale multiplier and opacity. Pixel ``(i, j)`` of the crop is
     image coordinate ``(x0 + j, y0 + i)``. ``background`` is an RGB triple or
     an ``[h, w, 3]`` image the body is composited over (the fit passes the
     frame crop itself, so uncovered pixels cost nothing).
-
-    ``antialias`` applies Mip-Splatting's 2-D filter: each Gaussian's opacity
-    is scaled by ``sqrt(det(S) / det(S + PIXEL_EPS I))`` (see :func:`project`),
-    so the PIXEL_EPS dilation no longer adds energy -- thin limbs and small
-    dense discs stop bloating. Off by default (output bit-identical to
-    before); differentiable either way.
 
     Sparse throughout: a Gaussian contributes only to the pixels within
     WINDOW_SIGMAS of its centre, the (pixel, Gaussian) pairs are sorted by
@@ -161,18 +139,13 @@ def render(scene: SceneParams, K, R, t, *, crop, background=(0.10, 0.12, 0.14),
     """
     x0, y0, w, h = [int(v) for v in crop]
     dev = scene.xyz.device
-    if antialias:
-        means, cov, depth, comp = project(scene, K, R, t, return_aa=True)
-    else:
-        means, cov, depth = project(scene, K, R, t)
+    means, cov, depth = project(scene, K, R, t)
     keep = depth > MIN_DEPTH
     order = torch.argsort(depth[keep])
     idx = torch.nonzero(keep, as_tuple=True)[0][order]       # depth rank == position
     means, cov = means[idx], cov[idx]
     colour = scene.colour[idx].clamp(0.0, 1.0)
     opacity = torch.sigmoid(scene.opacity_logit[idx])
-    if antialias:
-        opacity = opacity * comp[idx]
     n_g = means.shape[0]
     n_px = w * h
 

@@ -144,10 +144,6 @@ def main() -> None:
                     help="draw the football from <play-dir>/ball.json (08y_ball_path.py); the holder's arms carry it "
                          "and the passer throws it (render.carry)")
     ap.add_argument("--throw-hand", default="R", choices=["R", "L"], help="the passer's throwing hand")
-    ap.add_argument("--antialias", action="store_true",
-                    help="Mip-Splatting's 2-D filter in the splatter (splat_torch.render antialias): each splat's "
-                         "opacity scaled by sqrt(det S / det(S + eps I)) so the 0.3 px^2 dilation stops bloating "
-                         "thin limbs and small dense discs")
     sky_grp = ap.add_argument_group("sky consistency", "make the --sky backdrop meet the splatted field")
     sky_grp.add_argument("--sky-turf-match", action="store_true",
                          help="with --sky: the backdrop's turf is the field texture's own edge colour "
@@ -555,8 +551,7 @@ def main() -> None:
                 bg = torch.from_numpy(_sky.backdrop(np.asarray(K_v, float), np.asarray(R_v, float), np.asarray(t_v, float), args.width, args.height, **sky_kw))
             else:
                 bg = (0.06, 0.06, 0.08)
-            img = st.render(sp, K_v, R_v, t_v, crop=(0, 0, args.width, args.height), background=bg,
-                            antialias=args.antialias)
+            img = st.render(sp, K_v, R_v, t_v, crop=(0, 0, args.width, args.height), background=bg)
         frame = (255 * img.clamp(0, 1).cpu().numpy()).astype(np.uint8)
         if args.post_blur > 0:
             import cv2

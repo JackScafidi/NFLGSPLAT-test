@@ -75,11 +75,9 @@ hifi      scripts/05k_render_hifi.py          THE DELIVERABLE: render.timeline g
                                               the 34 m camera is 10 s, a 20 m one 50 s); --uniforms
                                               (synthetic kit by region, THE look); --pads (shoulders
                                               out) judged on a frame: negligible at 150 px, off;
-                                              --antialias (Mip-Splatting 2-D filter: opacity x
-                                              sqrt(det S / det(S + 0.3 I)), thin limbs stop
-                                              bloating) and --sky-turf-match ("sky consistency",
+                                              --sky-turf-match ("sky consistency",
                                               with --sky: backdrop turf = the field texture's edge
-                                              colour, integer pixel centres), both off by default
+                                              colour, integer pixel centres), off by default
 render    scripts/05d_render_play.py          preview, world mode: bodies at the fused placement with the
                                               fitted appearance (--fitted-appearance); CPU preview
                                               splatter; --ply-dir writes scene PLYs for 05h (gsplat)
