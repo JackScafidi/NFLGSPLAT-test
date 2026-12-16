@@ -102,15 +102,16 @@ def load_camera_track(path: Path | str) -> dict[str, CameraTrack]:
             "(scripts/02_calibrate_cameras.py --play-dir <dir> --annotate) then run "
             "scripts/02b_track_calibration.py --play-dir <dir>. See SETUP.md §3."
         )
-    d = np.load(path, allow_pickle=False)
-    cams = [str(c) for c in d["cams"]]
+    # Closed on return: an NpzFile left to the garbage collector keeps the file open, and on
+    # Windows an open handle makes the atomic rename in write_camera_track fail.
     out: dict[str, CameraTrack] = {}
-    for cam in cams:
-        wh = d[f"{cam}_wh"]
-        out[cam] = CameraTrack(
-            K=d[f"{cam}_K"], R=d[f"{cam}_R"], t=d[f"{cam}_t"], conf=d[f"{cam}_conf"],
-            width=int(wh[0]), height=int(wh[1]),
-        )
+    with np.load(path, allow_pickle=False) as d:
+        for cam in (str(c) for c in d["cams"]):
+            wh = d[f"{cam}_wh"]
+            out[cam] = CameraTrack(
+                K=d[f"{cam}_K"], R=d[f"{cam}_R"], t=d[f"{cam}_t"], conf=d[f"{cam}_conf"],
+                width=int(wh[0]), height=int(wh[1]),
+            )
     if not out:
         raise SetupError(f"{path}: no cameras found.")
     return out
