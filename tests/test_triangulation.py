@@ -6,6 +6,8 @@ fixture is noiseless.
 """
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
@@ -16,6 +18,7 @@ from nfl_gsplat.pose.fuse_smplx import (
     fit_single_frame,
     fuse_sequence,
     rigid_translation_forward,
+    summarize_skipped,
 )
 from nfl_gsplat.pose.temporal_smooth import (
     OneEuroConfig,
@@ -150,6 +153,56 @@ def test_fuse_sequence_raises_when_too_few_frames_fit():
 
     with pytest.raises(PoseFusionError):
         fuse_sequence(target, valid, init, fwd, cfg)
+
+
+def test_fuse_sequence_reports_the_frames_it_skips_and_fits_the_rest_as_before():
+    cfg = SMPLXFitConfig(min_valid_joints=10, max_iter=30, min_frame_validity_frac=0.5)
+    fwd = rigid_translation_forward(TEMPLATE_JOINTS_22, cfg)
+    T = 6
+    transls = np.array([[0.1 * t, 0.05 * t, 0.92] for t in range(T)])
+    target = TEMPLATE_JOINTS_22[None, :, :] + transls[:, None, :]
+    valid = np.ones((T, cfg.num_body_joints), dtype=bool)
+    target[2, 4] = np.nan              # a NaN joint marked valid: least_squares raises on frame 2
+    valid[4, :13] = False              # frame 4: 9 valid joints, one under the minimum
+    init = np.zeros(cfg.body_pose_dim + cfg.global_orient_dim + cfg.transl_dim)
+
+    skipped = []
+    res = fuse_sequence(target, valid, init, fwd, cfg, skipped=skipped)
+
+    assert [t for t, _ in skipped] == [2, 4]
+    assert "ValueError" in skipped[0][1] and "finite" in skipped[0][1]
+    assert skipped[1][1] == "too few valid joints: 9 < 10"
+    assert res.valid_frames.tolist() == [True, True, False, True, False, True]
+    # the others fit exactly as without the out-parameter, and as with the bad frame left out
+    plain = fuse_sequence(target, valid, init, fwd, cfg)
+    np.testing.assert_array_equal(res.transl, plain.transl)
+    keep = [0, 1, 3, 5]
+    without = fuse_sequence(target[keep], valid[keep], init, fwd, replace(cfg, min_frame_validity_frac=1.0))
+    np.testing.assert_array_equal(res.transl[keep], without.transl)
+    assert summarize_skipped(skipped) == ("2 skipped (1 x ValueError: Residuals are not finite in the initial point.; "
+                                          "1 x too few valid joints: # < #)")
+
+
+def test_fuse_sequence_reports_skips_before_raising_and_lets_other_errors_through():
+    cfg = SMPLXFitConfig(min_valid_joints=10, min_frame_validity_frac=0.9)
+    fwd = rigid_translation_forward(TEMPLATE_JOINTS_22, cfg)
+    T = 4
+    target = np.tile(TEMPLATE_JOINTS_22[None, :, :], (T, 1, 1))
+    valid = np.ones((T, cfg.num_body_joints), dtype=bool)
+    valid[1:] = False
+    init = np.zeros(cfg.body_pose_dim + cfg.global_orient_dim + cfg.transl_dim)
+    skipped = []
+    with pytest.raises(PoseFusionError):
+        fuse_sequence(target, valid, init, fwd, cfg, skipped=skipped)
+    assert [t for t, _ in skipped] == [1, 2, 3]
+    assert summarize_skipped(skipped) == "3 skipped (3 x too few valid joints: # < #)"
+    assert summarize_skipped([]) == "0 skipped"
+
+    def broken(p):                     # a bug in the forward is not a frame to skip
+        raise RuntimeError("forward broke")
+
+    with pytest.raises(RuntimeError, match="forward broke"):
+        fuse_sequence(target, np.ones_like(valid), init, broken, cfg)
 
 
 # --- Temporal smoothing ----------------------------------------------------

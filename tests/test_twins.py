@@ -52,3 +52,17 @@ def test_a_pair_without_enough_ankle_frames_is_left_alone():
     df, ank, teams = scene()
     sparse = {k: v for k, v in ank.items() if k[2] != 2 or k[1] < 9}   # id 2 has ankles on three frames
     assert twin_pairs(df, sparse, teams, cam="sideline") == []
+
+
+def test_apply_merge_refuses_a_table_whose_global_ids_moved_off_the_track_ids():
+    # after 08s/08u/08t global_player_id differs from track_id; rewriting it from track_id would undo them
+    import pytest
+
+    from nfl_gsplat.errors import SetupError
+
+    df, ank, teams = scene()
+    df["global_player_id"] = df["track_id"]
+    df.loc[(df["track_id"] == 3) & (df["frame"] < 10), "global_player_id"] = 7
+    mapping, _ = merge_map(df, twin_pairs(df, ank, teams, cam="sideline"))
+    with pytest.raises(SetupError, match="08z"):
+        apply_merge(df, mapping)

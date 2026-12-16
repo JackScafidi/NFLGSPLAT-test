@@ -85,6 +85,16 @@ def mispaired_ids(ground_side, ground_end, *, max_median_dist: float = MAX_MEDIA
 # frame's common mode puts them where the sideline would have.
 EZ_COMMON_MODE: bool = True           # adopted 2026-09-19 (v85): the seam 1.29 -> 0.91 m, the sideline blend closer at every checked frame
 EZ_COMMON_MODE_MIN_PAIRS: int = 4      # fewer two-view bodies on a frame: the play-wide median offset is used
+# ... measured BEFORE the depth snap (review finding L15, 2026-12-16). The loader measured the common mode on the
+# sideline's points AFTER render.depth_snap had slid them along their own rays onto the endzone's: an own-id snap
+# leaves sideline-minus-endzone with no component along the sideline's line of sight, so the endzone camera's bias
+# on that axis (the field's y) was invisible to the estimate, and the snap had already copied it into every snapped
+# sideline body. Synthetic (12 bodies x 50 frames, endzone bias +0.45, +0.60 m): measured on the raw sideline
+# points the offset is -0.45, -0.58 m; on the snapped points -0.37, +0.05 m, and the snapped bodies stand +0.63 m
+# deep. With this flag the offset is measured on the raw sideline points, every endzone point is corrected by it
+# before the snap, and the endzone-only bodies take the same offset (no second estimate). NOT YET MEASURED on a
+# real play, so off (05k / 07l --cm-before-snap turn it on for one run); read at call time.
+EZ_COMMON_MODE_BEFORE_SNAP: bool = False
 
 
 def common_mode_offsets(ground_side, ground_end, *, min_pairs: int = EZ_COMMON_MODE_MIN_PAIRS):
@@ -102,12 +112,31 @@ def common_mode_offsets(ground_side, ground_end, *, min_pairs: int = EZ_COMMON_M
     return per, glob
 
 
+def _add_offset(xy, o):
+    """``xy`` (2 or more coordinates) moved by the ground offset ``o`` in its first two."""
+    a = np.asarray(xy, float)
+    flat = a.ravel()
+    return a + np.array([o[0], o[1]] + [0.0] * (len(flat) - 2), float)[:len(flat)].reshape(a.shape)
+
+
+def correct_endzone_common_mode(raw_side, ground_end, *, min_pairs: int = EZ_COMMON_MODE_MIN_PAIRS):
+    """``(corrected_end, per, glob)``: every endzone point in ``ground_end`` moved by its frame's sideline-minus-
+    endzone common mode (``common_mode_offsets`` over ``raw_side``, the sideline's points BEFORE any depth snap;
+    the play-wide ``glob`` on frames with fewer than ``min_pairs`` two-view bodies). A new dict; the inputs are not
+    changed. Measured on snapped sideline points the offset has lost its component along the sideline's rays
+    (EZ_COMMON_MODE_BEFORE_SNAP)."""
+    per, glob = common_mode_offsets(raw_side, ground_end, min_pairs=min_pairs)
+    out = {f: {pid: _add_offset(xy, per.get(int(f), glob)) for pid, xy in d.items()} for f, d in ground_end.items()}
+    return out, per, glob
+
+
 def common_mode_shift(ground, views, ground_side, ground_end, *, min_pairs: int = EZ_COMMON_MODE_MIN_PAIRS,
-                      endzone: str = "endzone") -> dict:
+                      endzone: str = "endzone", offsets=None) -> dict:
     """Move every endzone-only point in ``ground`` (``views[f][pid] == (endzone,)``) by its frame's common-mode
-    offset (``common_mode_offsets``; the global median where the frame has too few pairs). In place; returns
+    offset (``common_mode_offsets``; the global median where the frame has too few pairs). ``offsets``
+    ``(per, glob)`` already measured (correct_endzone_common_mode) are used as given instead. In place; returns
     ``{"moved": n, "frames_own": n, "global": (dx, dy)}``."""
-    per, glob = common_mode_offsets(ground_side, ground_end, min_pairs=min_pairs)
+    per, glob = offsets if offsets is not None else common_mode_offsets(ground_side, ground_end, min_pairs=min_pairs)
     moved = 0; own = set()
     for f, d in ground.items():
         vf = views.get(f, {})

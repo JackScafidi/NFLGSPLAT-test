@@ -39,7 +39,7 @@ class Unsafe(AgentError):
 def render_command(python: str, run: Path, options: dict) -> list[str]:
     """The script's own hi-fi call, on the drawn field and from an empty start."""
     return [python, "scripts/05k_render_hifi.py", "--play-dir", str(run), "--out-dir", str(run / "render_public"),
-            "--appearance", str(run / "no_appearance"), "--uniforms", "--numbers", "--helmets", "--follow",
+            "--uniforms", "--numbers", "--helmets", "--follow",
             "--eye-offset", "2", "-26", "10", "--fov", "50", "--no-resume",
             *(["--gait"] if options.get("GAIT", "1") != "0" else [])]
 
@@ -48,11 +48,9 @@ def check_render(argv: list[str], log: str) -> None:
     """Stop unless the command and what it printed show that no footage was drawn."""
     if any(a.startswith(("--field-texture", "--view-camera")) for a in argv):
         raise Unsafe("the public render was given footage.")
-    for flag in ("--uniforms", "--no-resume", "--appearance"):
+    for flag in ("--uniforms", "--no-resume"):
         if flag not in argv:
             raise Unsafe(f"the public render ran without {flag}.")
-    if Path(argv[argv.index("--appearance") + 1]).exists():
-        raise Unsafe("the public render's appearance folder exists, so colours fitted from footage could be in it.")
     if "field from footage" in log:
         raise Unsafe("the public render drew the footage's field.")
 

@@ -29,6 +29,8 @@ from collections import defaultdict
 import numpy as np
 import pandas as pd
 
+from nfl_gsplat.errors import SetupError
+
 # 0.35 was too loose: play 1's endzone had the quarterback and the lineman beside him 0.29 m apart
 # at the feet, plainly two men in the footage. The duplicates sit at 0.03 and 0.11 m.
 MAX_ANKLE_GAP_M: float = 0.20    # two ids' feet this close on the turf are one body ...
@@ -186,7 +188,19 @@ def merge_map(df: pd.DataFrame, pairs: list) -> tuple[dict, int]:
 
 
 def apply_merge(df: pd.DataFrame, mapping: dict) -> tuple[pd.DataFrame, int]:
-    """``(tracks with the merged ids, rows dropped)``; a row mapped to -1 is dropped."""
+    """``(tracks with the merged ids, rows dropped)``; a row mapped to -1 is dropped.
+
+    Works in the TRACKER-id space and writes ``global_player_id`` from ``track_id``, so it refuses a
+    table where the two differ (after 08s/08u/08t): rewriting it would undo those relabels."""
+    if "global_player_id" in df:
+        t = df[df["track_id"] >= 0]
+        moved = int((t["global_player_id"].astype(int) != t["track_id"].astype(int)).sum())
+        if moved:
+            raise SetupError(
+                f"{moved} rows carry a global_player_id that differs from their track_id (08s/08u/08t "
+                "relabelled them); a twin merge rewrites the global id from the track id and would undo "
+                "that. Run 08o before the pair stage (scripts/pipeline_play.sh order), or fold global ids "
+                "with scripts/08z_fold_ids.py (tracking.fold).")
     keys = list(zip(df["cam"].astype(str), df["frame"].astype(int), df["track_id"].astype(int)))
     nid = np.array([mapping.get(k, t) for k, t in zip(keys, df["track_id"].astype(int))], int)
     keep = nid >= 0

@@ -30,7 +30,7 @@ import numpy as np
 
 from nfl_gsplat.errors import PoseFusionError, SetupError
 from nfl_gsplat.pose.forward_kinematics import load_smplx_skeleton
-from nfl_gsplat.pose.fuse_smplx import SMPLXFitConfig
+from nfl_gsplat.pose.fuse_smplx import SMPLXFitConfig, summarize_skipped
 from nfl_gsplat.pose.refit_fused import refit_player, render_blob
 from nfl_gsplat.utils.logging import get_logger
 from nfl_gsplat import settings
@@ -77,6 +77,7 @@ def main() -> None:
                          min_frame_validity_frac=args.min_frame_frac,
                          temporal_weight=args.temporal_weight, f_scale=args.f_scale)
     fits, betas_of, rms_all, skipped = {}, {}, [], []
+    frames_skipped = []                                       # (frame, reason) over every player
     for pid, by_frame in sorted(fused.items()):
         fs = sorted(by_frame)
         if len(fs) < MIN_FRAMES:
@@ -90,17 +91,20 @@ def main() -> None:
         rest, _parents = load_smplx_skeleton(args.body_models, betas=betas)
         init_bp = recs[0]["body_pose"] if recs else None
         target = np.stack([np.asarray(by_frame[f], float) for f in fs])
+        frame_skips = []
         try:
             body_pose, orient, transl, valid, rms = refit_player(
-                target, rest, cfg=cfg, init_body_pose=init_bp)
+                target, rest, cfg=cfg, init_body_pose=init_bp, skipped=frame_skips)
         except PoseFusionError as exc:
-            skipped.append((pid, str(exc)))
+            skipped.append((pid, f"{exc}; {summarize_skipped(frame_skips)}"))
             continue
+        finally:
+            frames_skipped.extend((fs[t], reason) for t, reason in frame_skips)
         fits[pid] = (fs, body_pose, orient, transl, valid)
         betas_of[pid] = betas
         rms_all.extend(rms[valid].tolist())
-        _LOG.info("player %d: %d/%d frames fit, rms %.3f m", pid, int(valid.sum()),
-                  len(fs), float(np.nanmedian(rms)))
+        _LOG.info("player %d: %d/%d frames fit, rms %.3f m; %s", pid, int(valid.sum()),
+                  len(fs), float(np.nanmedian(rms)), summarize_skipped(frame_skips))
     if not fits:
         raise PoseFusionError("no player refit; " + "; ".join(f"{p}: {w}" for p, w in skipped))
 
@@ -111,6 +115,7 @@ def main() -> None:
     print(f"refit {len(fits)} players over {len(blob['frames'])} frames; "
           f"median joint rms {np.median(rms_all):.3f} m; skipped {len(skipped)} "
           f"({', '.join(f'{p}: {w}' for p, w in skipped[:6])}{'...' if len(skipped) > 6 else ''})")
+    print(f"refit frames skipped by the per-frame fit (all players): {summarize_skipped(frames_skipped)}")
     print(f"saved -> {args.out}")
 
 

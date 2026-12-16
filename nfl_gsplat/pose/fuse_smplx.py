@@ -16,6 +16,8 @@ weights are unavailable).
 """
 from __future__ import annotations
 
+import re
+from collections import Counter
 from dataclasses import dataclass
 from typing import Callable
 
@@ -130,10 +132,16 @@ def fuse_sequence(
     init_params: np.ndarray,      # [D] — warm-start for frame 0
     forward: ForwardFn,
     cfg: SMPLXFitConfig,
+    skipped: list[tuple[int, str]] | None = None,
 ) -> FitResult:
     """Fit SMPL-X per frame, warm-starting each frame from the previous
     frame's solution. Raises :class:`PoseFusionError` if the fraction of
     successfully fit frames is below ``cfg.min_frame_validity_frac``.
+
+    With ``skipped`` (a list), every frame left unfit is appended as
+    ``(t, reason)`` -- too few valid joints, or the solver's ValueError
+    (non-finite residuals, a failed SVD) -- before any raise, so the caller
+    can report them; :func:`summarize_skipped` counts them.
     """
     target_joints = np.asarray(target_joints, dtype=np.float64)
     valid = np.asarray(valid, dtype=bool)
@@ -154,14 +162,18 @@ def fuse_sequence(
     for t in range(T):
         j_valid = valid[t]
         if j_valid.sum() < cfg.min_valid_joints:
+            if skipped is not None:
+                skipped.append((t, f"too few valid joints: {int(j_valid.sum())} < {cfg.min_valid_joints}"))
             continue
         try:
             params, res_rms = fit_single_frame(
                 target_joints[t], j_valid, warm, forward, cfg,
                 prev_params=warm if last_fit == t - 1 else None,   # the temporal pull, consecutive frames only
             )
-        except Exception as exc:
+        except ValueError as exc:   # least_squares on non-finite residuals; LinAlgError is a ValueError
             _LOG.warning(f"fit_single_frame failed at t={t}: {exc}")
+            if skipped is not None:
+                skipped.append((t, f"{type(exc).__name__}: {exc}"))
             continue
         last_fit = t
         bp, go, tr = _unpack_params(params, cfg)
@@ -186,6 +198,18 @@ def fuse_sequence(
         valid_frames=valid_frames,
         residual_rms_m=rms,
     )
+
+
+def summarize_skipped(skipped, top: int = 3) -> str:
+    """``"N skipped (k x reason; ...)"`` for a list of ``(index, reason)``, the
+    ``top`` most common reasons first; numbers in a reason are masked to ``#``
+    so "only 4 valid joints" and "only 5 valid joints" count as one."""
+    if not skipped:
+        return "0 skipped"
+    counts = Counter(re.sub(r"\d+(\.\d+)?", "#", str(reason)) for _i, reason in skipped)
+    parts = [f"{n} x {r}" for r, n in counts.most_common(top)]
+    more = len(counts) - len(parts)
+    return f"{len(skipped)} skipped ({'; '.join(parts)}{f'; {more} other reasons' if more > 0 else ''})"
 
 
 # --- Betas (shape) source policy --------------------------------------------

@@ -82,3 +82,15 @@ def test_render_blob_is_world_mode_and_skips_invalid_frames():
     rec = blob["frames"][22][7]
     assert rec["body_pose"].shape == (21, 3) and rec["transl"].tolist() == [6.0, 7.0, 8.0]
     assert "bbox" not in rec
+
+
+def test_refit_reports_a_frame_with_too_few_joints():
+    rest = _rest_skeleton()
+    _truth, joints = _sequence(rest, T=4)
+    target = joints.copy()
+    target[1, 5:] = np.nan                      # frame 1: 5 joints left, under min_valid_joints
+    cfg = SMPLXFitConfig(max_iter=20, min_frame_validity_frac=0.5)
+    skipped = []
+    *_, valid, _rms = refit_player(target, rest, cfg=cfg, skipped=skipped)
+    assert valid.tolist() == [True, False, True, True]
+    assert skipped == [(1, f"too few valid joints: 5 < {cfg.min_valid_joints}")]

@@ -8,8 +8,8 @@ Replaces the world-mode preview for the deliverable. Per frame:
              fused refit / the single-view pose / the play's median stance,
              SLERP-interpolated to every frame, tilt clamped to 35 degrees
   bodies     SMPL-X forward per player, feet on the turf under the pelvis
-  look       fitted appearance (05i) where a player has one, else the team
-             colour; the procedural field in the rule-book frame
+  look       the team colour, or its kit by region (--uniforms); the procedural
+             field in the rule-book frame
   render     compositing.splat_torch on the GPU, the whole scene, 1920x1080,
              sparse front-to-back compositing (no CUDA toolkit needed)
   output     PNG per rendered frame and an mp4 at the source rate / stride
@@ -31,6 +31,7 @@ import numpy as np
 
 from nfl_gsplat.utils.logging import get_logger
 from nfl_gsplat import settings
+from nfl_gsplat.identity.names import has_number, is_named
 
 _LOG = get_logger(__name__)
 BODY_RGB = (0.72, 0.62, 0.55)
@@ -78,7 +79,6 @@ def main() -> None:
     ap.add_argument("--poses-refit", type=Path, default=None)
     ap.add_argument("--poses-sideline", type=Path, default=None)
     ap.add_argument("--identity", type=Path, default=None)
-    ap.add_argument("--appearance", type=Path, default=None, help="05i directory")
     ap.add_argument("--body-models", type=Path, default=settings.get().body_models)
     ap.add_argument("--width", type=int, default=1920)
     ap.add_argument("--height", type=int, default=1080)
@@ -125,8 +125,7 @@ def main() -> None:
                     help="render from that broadcast camera's own solved pose per frame (cameras.npz), K scaled to "
                          "--width/--height: the render then overlays the footage frame for frame")
     ap.add_argument("--uniforms", action="store_true",
-                    help="every body wears its team's synthetic kit by region (render.uniform); the "
-                         "fitted textures are ignored")
+                    help="every body wears its team's synthetic kit by region (render.uniform)")
     ap.add_argument("--team-by-colour", action="store_true",
                     help="teams from <play-dir>/team_by_colour.json (08f) instead of identity; "
                          "numbers only where identity's team agrees")
@@ -137,12 +136,12 @@ def main() -> None:
     ap.add_argument("--helmets", action="store_true",
                     help="head vertices wear the team's helmet colour, inflated 2 cm, with the team's facemask "
                          "on the lower face (render.helmet)")
-    ap.add_argument("--stitch", action="store_true",
-                    help="join the linker's fragments into players (tracking.stitch) so a "
-                         "player keeps one id and one texture across breaks")
     ap.add_argument("--ball", action="store_true",
                     help="draw the football from <play-dir>/ball.json (08y_ball_path.py); the holder's arms carry it "
                          "and the passer throws it (render.carry)")
+    ap.add_argument("--cm-before-snap", action="store_true",
+                    help="measure the endzone camera's common-mode offset on the UNSNAPPED sideline points and correct every "
+                         "endzone point by it before the depth snap (pair_rule.EZ_COMMON_MODE_BEFORE_SNAP, L15; off by default)")
     ap.add_argument("--throw-hand", default="R", choices=["R", "L"], help="the passer's throwing hand")
     ap.add_argument("--no-resume", dest="resume", action="store_false",
                     help="re-render frames whose PNG already exists (default: skip them)")
@@ -194,17 +193,10 @@ def main() -> None:
         else:
             # 08f refuses when the colours are not bimodal; identity's teams stand.
             print(f"teams by colour: {tbc_path.name} absent (08f refused or not run); identity teams kept")
-    fitted: dict[int, dict] = {}
-    app_dir = args.appearance or (P / "appearance")
-    if app_dir.exists():
-        for path in app_dir.glob("appearance_*.npz"):
-            z = np.load(path)
-            fitted[int(path.stem.split("_")[1])] = {k: np.asarray(z[k], np.float32)
-                                                    for k in ("colour", "log_scale_mult", "opacity_logit")}
 
     tl, tracks, df, frames_all, poses = load_play_timeline(
         P, model, poses_refit=args.poses_refit, poses_sideline=args.poses_sideline,
-        stitch_ids=args.stitch)
+        cm_before_snap=True if args.cm_before_snap else None)
     if args.gait:
         from nfl_gsplat.render.gait import gait_timeline
 
@@ -224,15 +216,6 @@ def main() -> None:
             print(f"foot lock ({_fl.MODE}): {sum(r['segments'] for r in lreps.values())} stances on "
                   f"{sum(r['frames'] for r in lreps.values())} body-frames of "
                   f"{sum(1 for r in lreps.values() if r['segments'])} ids")
-        # the VPoser shift (pose.pose_prior, 2026-09-23): poses far from the mocap manifold blended toward their
-        # projection, the weight smoothed along each man's run; SHIFT is read at call time, off until the film says
-        from nfl_gsplat.pose import pose_prior as _pp
-
-        if _pp.SHIFT:
-            rowsup = _pp.load_row_support(P / "pose_support.json")   # 09j; None = ungated
-            prep = _pp.shift_timeline(tl, _pp.load(), row_support_by=rowsup)
-            print(f"pose prior shift ({'row-gated' if rowsup else 'ungated'}): {prep['moved']} body-frames moved "
-                  f"({prep['full']} fully), mean {prep['mean_move_rad']:.3f} rad, of {prep['scored']} scored")
     frames = frames_all[:: max(1, args.stride)]
     end = args.end_frame if args.end_frame is not None else play_end_frame(P)
     if end is not None:
@@ -270,20 +253,9 @@ def main() -> None:
         print(f"clip starts at frame {start} ({n0 - len(frames)} of {n0} rendered frames before it left out)")
     if args.limit:
         frames = frames[: args.limit]
-    # An id without a fit (a short fragment) wears its team's mean fitted
-    # texture, not a flat colour: at a track break the body then keeps its
-    # shading and skin instead of flipping to a paint-bucket player.
-    team_texture: dict[str, np.ndarray] = {}
-    for team in {t for t in team_of.values() if t}:
-        members_ = [fitted[p]["colour"] for p in fitted if team_of.get(p) == team]
-        if len(members_) >= 3:
-            team_texture[team] = np.mean(np.stack(members_), axis=0).astype(np.float32)
-    if team_texture:
-        print("team mean textures for " + ", ".join(
-            f"{t} ({sum(1 for p in fitted if team_of.get(p) == t)} fits)" for t in sorted(team_texture)))
     print(f"timeline: {len(frames_all)} frames, {len(poses)} posed players, "
           f"{tl.n_default} default-posed, {tl.n_clamped} tilt-clamped states; "
-          f"appearance for {len(fitted)} players, teams for {len(team_of)}")
+          f"teams for {len(team_of)}")
 
     # Field once; virtual camera on the players' centroid over the play.
     if args.field_texture is not None:
@@ -358,7 +330,7 @@ def main() -> None:
         # number) no other id of the play claims (the OCR names several ids
         # after one player; those stay blank rather than wrong).
         named = {int(pid): p for pid, p in merged.items()
-                 if getattr(p, "player", None) and not str(p.player).startswith("P")
+                 if is_named(p)
                  and getattr(p, "team", None) in un.KITS
                  and team_of.get(int(pid), getattr(p, "team", None)) == getattr(p, "team", None)}
         claims = collections.Counter((p.team, p.jersey) for p in named.values())
@@ -418,23 +390,14 @@ def main() -> None:
             hands_at[f] = ball_between_hands(joints, tlm.yaw_of(s.global_orient))
         elif th is None and ca is None and w >= 0.5:
             hands_at[f] = ball_between_hands(joints, tlm.yaw_of(s.global_orient))
-        # Fitted COLOUR only: the fit's scale and opacity were tuned to blurry
-        # 140-px crops and read as translucent bodies at this distance; the
-        # colours were the acceptance-tested part.
-        # A stitched player wears the texture fitted to any of its member ids.
-        owner = next((m for m in tl.members.get(s.pid, [s.pid]) if m in fitted),
-                     s.pid if s.pid in fitted else None)
-        team = next((team_of[m] for m in tl.members.get(s.pid, [s.pid]) if m in team_of),
-                    team_of.get(s.pid, ""))
+        team = team_of.get(s.pid, "")
         if export is not None:
             export.setdefault(int(f), []).append([int(s.pid), team, np.round(np.asarray(joints[:22], float), 3).tolist()])
             export_ids[int(s.pid)] = team
         if args.uniforms:
             colour = kit_colours.get(team, kit_colours[""])
-        elif owner is not None:
-            colour = fitted[owner]["colour"]
         else:
-            colour = team_texture.get(team, TEAM_RGB.get(team, BODY_RGB))
+            colour = TEAM_RGB.get(team, BODY_RGB)
         if args.pads:
             verts = hm.wear_pads(verts, pads)
         if args.helmets:
@@ -586,8 +549,8 @@ def main() -> None:
                "parents": [int(v) for v in SMPLX_BODY_PARENTS[:22]],
                "teams": {str(k): v for k, v in export_ids.items()},
                "names": {str(k): (f"{int(getattr(merged[k], 'jersey', 0))} {merged[k].player}".strip()
-                                   if int(getattr(merged[k], 'jersey', 0) or 0) > 0 else str(merged[k].player))
-                         for k in export_ids if k in merged and not str(getattr(merged[k], 'player', '')).startswith('P')},
+                                   if has_number(merged[k]) else str(merged[k].player))
+                         for k in export_ids if k in merged and is_named(merged[k])},
                "los": los, "bodies": {str(k): v for k, v in export.items()}, "ball": {str(k): v for k, v in ball_out.items()}}
         # where each man LOOKS by the face keypoints (pose.head_yaw: the nose between the ears in a broadcast camera),
         # raw material for the first-person view -- the fitted shoulders are the torso, and the film showed the
