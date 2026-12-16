@@ -142,7 +142,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     lo, hi = res.interval
     if res.scan is not None:
-        best = min((o for o in res.scan if np.isfinite(res.scan[o][0])), key=lambda o: res.scan[o][0])
+        best = res.scan_best
         print(f"joint: scan best {best:+d} ({res.scan[best][0]:.3f} m over {res.scan[best][1]} movers)")
     for i, (d0, d1, n, px) in enumerate(res.rounds):
         print(f"joint: round {i}: {d0:+.3f} -> {d1:+.3f} frames, {n} pairs, median transfer {px:.2f} px")

@@ -407,6 +407,13 @@ class SyncResult:
     rounds: list = field(default_factory=list)      # (delta0, delta, n_pairs, median transfer px)
     scan: dict | None = None
 
+    @property
+    def scan_best(self) -> int | None:
+        """The whole-frame offset the scan picked (None when the solve started from a given offset)."""
+        if not self.scan:
+            return None
+        return min((o for o in self.scan if np.isfinite(self.scan[o][0])), key=lambda o: self.scan[o][0])
+
 
 def _track_from(path: PtzPath, x, like):
     from nfl_gsplat.calibration.cameras_io import CameraTrack
