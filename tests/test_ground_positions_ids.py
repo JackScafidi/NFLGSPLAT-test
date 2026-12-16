@@ -14,6 +14,8 @@ from nfl_gsplat.render.play_timeline import ground_positions
 
 
 class _Intr:
+    dist = None                           # a pinhole camera (CameraIntrinsics.dist without a lens)
+
     def K(self):
         return np.array([[1000.0, 0.0, 960.0], [0.0, 1000.0, 540.0], [0.0, 0.0, 1.0]])
 

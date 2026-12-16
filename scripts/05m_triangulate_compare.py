@@ -34,7 +34,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from nfl_gsplat.calibration.cameras_io import load_camera_track  # noqa: E402
-from nfl_gsplat.utils.geometry import triangulate_two_views  # noqa: E402
+from nfl_gsplat.utils.geometry import triangulate_two_views, undistort_uv  # noqa: E402
 
 # SMPLest-X joints_name[:25], the body block of its 137 layout.
 SMPLESTX_BODY = ("Pelvis", "L_Hip", "R_Hip", "L_Knee", "R_Knee", "L_Ankle", "R_Ankle", "Neck",
@@ -76,6 +76,13 @@ def projection(track, frame):
     intr, pose = track.at(frame)
     K = np.array([[intr.fx, 0, intr.cx], [0, intr.fy, intr.cy], [0, 0, 1.0]])
     return K @ np.column_stack([pose.R, pose.t])
+
+
+def pinhole_uv(track, frame, uv):
+    """Recorded pixels ``uv`` as the pinhole camera of ``projection`` sees them (identity without a lens);
+    the triangulation and the miss below are pinhole maths."""
+    dist = track.distortion(frame)
+    return uv if dist is None else undistort_uv(uv, track.K[max(0, min(int(frame), track.num_frames - 1))], dist)
 
 
 def reproject(P, X):
@@ -148,6 +155,7 @@ def main() -> None:
                 continue
             ua = body_uv(ra["joints2d"], ra["bbox"] if args.mirror_v else None)
             ub = body_uv(rb["joints2d"], rb["bbox"] if args.mirror_v else None)
+            ua, ub = pinhole_uv(tracks[cam_a], frame, ua), pinhole_uv(tracks[cam_b], frame, ub)
             ok = np.isfinite(ua).all(1) & np.isfinite(ub).all(1)
             Pa, Pb = projection(tracks[cam_a], frame), projection(tracks[cam_b], frame)
             X = np.full((22, 3), np.nan)

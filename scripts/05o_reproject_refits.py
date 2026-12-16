@@ -34,6 +34,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from nfl_gsplat.calibration.cameras_io import load_camera_track  # noqa: E402
 from nfl_gsplat.pose.forward_kinematics import fk_forward, load_smplx_skeleton  # noqa: E402
 from nfl_gsplat.pose.fuse_smplx import _pack_params  # noqa: E402
+from nfl_gsplat.utils.lens import distort_pixels  # noqa: E402
 from nfl_gsplat import settings  # noqa: E402
 
 GROUPS = {"hips/pelvis": [0, 1, 2], "knees": [4, 5], "ankles": [7, 8], "neck/head": [12, 15],
@@ -104,6 +105,8 @@ def main() -> None:
                     z = cam_pts[:, 2]
                     proj = np.column_stack([K[0, 0] * cam_pts[:, 0] / z + K[0, 2],
                                             K[1, 1] * cam_pts[:, 1] / z + K[1, 2]])
+                    if intr.dist is not None:            # keypoints are recorded pixels: through the lens
+                        proj = distort_pixels(proj, K, *intr.dist)
                     e = np.linalg.norm(proj - uv, axis=1)
                     for g, idx in GROUPS.items():
                         ok = [j for j in idx if np.isfinite(e[j]) and z[j] > 0]

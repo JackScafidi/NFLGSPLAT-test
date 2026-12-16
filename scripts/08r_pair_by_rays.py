@@ -74,6 +74,7 @@ from nfl_gsplat.calibration.cameras_io import load_camera_track
 from nfl_gsplat.calibration.endzone_paint import _closest_points, _rays
 from nfl_gsplat.pose.keypoint_filter import reject_outliers
 from nfl_gsplat.render.play_timeline import ankle_ground, clip_offset, ground_positions
+from nfl_gsplat.utils.geometry import undistort_uv
 
 ANKLE_JOINTS = (15, 16)
 ANKLE_CONF = 0.5
@@ -95,20 +96,28 @@ def ankle_points(kdf, cam: str) -> dict:
 
 
 def cam_of(track, f):
-    """``(K, R, t)`` for a frame the camera actually solved, else None."""
+    """``(K, R, t, dist)`` for a frame the camera actually solved, else None; ``dist`` is the
+    frame's lens ``(k1, k2)`` or None for a pinhole track."""
     if f < 0 or f >= len(track.conf) or track.conf[f] <= 0:
         return None
     intr, pose = track.at(int(f))
-    return intr.K(), np.asarray(pose.R, float), np.asarray(pose.t, float)
+    return intr.K(), np.asarray(pose.R, float), np.asarray(pose.t, float), intr.dist
 
 
 def ray_miss(cam_a, cam_b, pa, pb):
-    """How far the two cameras' ankle rays miss each other, metres."""
+    """How far the two cameras' ankle rays miss each other, metres. The ankles are recorded
+    pixels, undistorted with each camera's lens before the (pinhole) rays are cast."""
     n = min(len(pa), len(pb))
     if n == 0:
         return None
-    C1, d1 = _rays(*cam_a, pa[:n])
-    C2, d2 = _rays(*cam_b, pb[:n])
+    (Ka, Ra, ta, da), (Kb, Rb, tb, db) = cam_a, cam_b
+    pa, pb = np.asarray(pa[:n], float), np.asarray(pb[:n], float)
+    if da is not None:
+        pa = undistort_uv(pa, Ka, da)
+    if db is not None:
+        pb = undistort_uv(pb, Kb, db)
+    C1, d1 = _rays(Ka, Ra, ta, pa)
+    C2, d2 = _rays(Kb, Rb, tb, pb)
     _X, m = _closest_points(C1, d1, C2, d2)
     return float(np.median(m))
 

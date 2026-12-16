@@ -22,6 +22,7 @@ import numpy as np
 import pandas as pd
 
 from nfl_gsplat.errors import CalibrationError
+from nfl_gsplat.utils.geometry import undistort_uv
 
 JOINTS = (5, 6, 11, 12)          # COCO shoulders and hips: on the torso, seen from both sides
 SPEED_MIN_MPS: float = 3.0
@@ -30,8 +31,11 @@ SMOOTH_HALF: int = 4
 BOX_MARGIN_FRAC: float = 0.078
 
 
-def _rays(K, R, t, uv):
+def _rays(K, R, t, uv, dist=None):
+    """Rays through recorded pixels ``uv``; with ``dist`` (the frame's ``(k1, k2)``) undistorted first."""
     C = -R.T @ t
+    if dist is not None:
+        uv = undistort_uv(uv, K, dist)
     d = (R.T @ np.linalg.solve(K, np.c_[uv, np.ones(len(uv))].T)).T
     return C, d / np.linalg.norm(d, axis=1, keepdims=True)
 
@@ -68,7 +72,7 @@ def ground_speeds(tracks_df: pd.DataFrame, track, *, fps: float, cam: str = "sid
                 continue
             try:
                 xy[i] = ground_point((0.5 * (r.bbox_x1 + r.bbox_x2), r.bbox_y2 - margin_frac * (r.bbox_y2 - r.bbox_y1)),
-                                     track.K[f], track.R[f], track.t[f])[:2]
+                                     track.K[f], track.R[f], track.t[f], track.distortion(f))[:2]
             except Exception:
                 continue
         k = SMOOTH_HALF
@@ -102,8 +106,10 @@ def miss_by_offset(keypoints: pd.DataFrame, track_a, track_b, moving, offsets, *
             common = sorted(set(a.index) & set(b.index))
             if len(common) < 2:
                 continue
-            C1, d1 = _rays(track_a.K[f], track_a.R[f], track_a.t[f], a.loc[common][["x", "y"]].to_numpy(float))
-            C2, d2 = _rays(track_b.K[fe], track_b.R[fe], track_b.t[fe], b.loc[common][["x", "y"]].to_numpy(float))
+            C1, d1 = _rays(track_a.K[f], track_a.R[f], track_a.t[f], a.loc[common][["x", "y"]].to_numpy(float),
+                           track_a.distortion(f))
+            C2, d2 = _rays(track_b.K[fe], track_b.R[fe], track_b.t[fe], b.loc[common][["x", "y"]].to_numpy(float),
+                           track_b.distortion(fe))
             ms.extend(_miss(C1, d1, C2, d2).tolist())
         out[int(off)] = (float(np.median(ms)) if ms else float("nan"), len(ms))
     return out

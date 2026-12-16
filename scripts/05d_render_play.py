@@ -202,7 +202,7 @@ def main() -> None:
             intr_i, pose_i = track.at(f)
             try:
                 ground[i] = ground_point(tuple(foot[i]), intr_i.K(),
-                                         pose_i.R, pose_i.t)[:2]
+                                         pose_i.R, pose_i.t, intr_i.dist)[:2]
             except Exception:      # ray parallel to the turf
                 pass
         # Compare against the last ACCEPTED frame, with the elapsed time since
@@ -256,7 +256,7 @@ def main() -> None:
                 continue
             try:
                 feet.append(ground_point(tuple(rec["foot"]),
-                                         k_cam, rot_cam, tvec_cam))
+                                         k_cam, rot_cam, tvec_cam, intr.dist))
             except Exception:      # ray parallel to the turf; skip this one
                 continue
     if not feet:
@@ -292,13 +292,13 @@ def main() -> None:
         return (res.vertices[0].cpu().numpy().astype(np.float64),
                 res.joints[0].cpu().numpy().astype(np.float64))
 
-    def placed_mesh(tid, rec, k_cam, rot_cam, tvec_cam):
+    def placed_mesh(tid, rec, k_cam, rot_cam, tvec_cam, dist=None):
         """World vertices of a body: the fit's own translation in world mode,
         else the foot pixel grounded through this frame's camera."""
         verts, joints = posed_mesh(tid, rec)
         if world:
             return verts + np.asarray(rec["foot"], float)
-        return place_mesh(verts, joints, tuple(rec["foot"]), k_cam, rot_cam, tvec_cam)
+        return place_mesh(verts, joints, tuple(rec["foot"]), k_cam, rot_cam, tvec_cam, dist=dist)
 
     # Pass 1: a body's colours from EVERY frame it was posed in, averaged per
     # vertex over the frames that saw that vertex. One frame carries motion
@@ -321,7 +321,7 @@ def main() -> None:
             intr, pose = track.at(f)
             k_cam, rot_cam, tvec_cam = intr.K(), pose.R, pose.t
             for tid, rec in smoothed[f].items():
-                placed = placed_mesh(tid, rec, k_cam, rot_cam, tvec_cam)
+                placed = placed_mesh(tid, rec, k_cam, rot_cam, tvec_cam, intr.dist)
                 seen = vertex_colours_from_view(placed, faces, k_cam, rot_cam,
                                                 tvec_cam, frame_rgb,
                                                 min_facing=args.min_facing)
@@ -357,7 +357,7 @@ def main() -> None:
         k_cam, rot_cam, tvec_cam = intr.K(), pose.R, pose.t
         batches = []
         for tid, rec in smoothed[f].items():
-            placed = placed_mesh(tid, rec, k_cam, rot_cam, tvec_cam)
+            placed = placed_mesh(tid, rec, k_cam, rot_cam, tvec_cam, intr.dist)
             player = player_of.get(tid)
             colour = (TEAM_RGB.get(player.team, BODY_RGB) if player is not None
                       else BODY_RGB)

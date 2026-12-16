@@ -19,6 +19,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from nfl_gsplat.utils.geometry import undistort_uv
+
 HIP_CONF: float = 0.3
 MAX_RAY_GAP_M: float = 0.5
 HIP_Z_MIN_M: float = 0.5
@@ -40,10 +42,13 @@ def closest_point(c1, d1, c2, d2):
     return 0.5 * (p1 + p2), float(np.linalg.norm(p1 - p2))
 
 
-def pixel_ray(K, R, t, uv):
-    """``(centre, unit direction)`` in world coordinates of the ray through pixel ``uv``."""
+def pixel_ray(K, R, t, uv, dist=None):
+    """``(centre, unit direction)`` in world coordinates of the ray through pixel ``uv``, a recorded
+    pixel: with ``dist`` (the frame's ``(k1, k2)``) it is undistorted first."""
     K, R, t = (np.asarray(v, float) for v in (K, R, t))
     centre = -R.T @ t
+    if dist is not None:
+        uv = undistort_uv(np.asarray(uv, float).reshape(2), K, dist)
     d = R.T @ (np.linalg.inv(K) @ np.array([uv[0], uv[1], 1.0]))
     return centre, d / np.linalg.norm(d)
 
@@ -80,8 +85,8 @@ def triangulated_hips(kdf, tracks, *, frame_shift=None, min_conf: float = HIP_CO
         ta, tb = tracks[a], tracks[b]
         if not (0 <= fa < len(ta.conf) and 0 <= fb < len(tb.conf)) or ta.conf[fa] <= 0 or tb.conf[fb] <= 0:
             continue
-        c1, d1 = pixel_ray(ta.K[fa], ta.R[fa], ta.t[fa], uv)
-        c2, d2 = pixel_ray(tb.K[fb], tb.R[fb], tb.t[fb], uv2)
+        c1, d1 = pixel_ray(ta.K[fa], ta.R[fa], ta.t[fa], uv, ta.distortion(fa))
+        c2, d2 = pixel_ray(tb.K[fb], tb.R[fb], tb.t[fb], uv2, tb.distortion(fb))
         res = closest_point(c1, d1, c2, d2)
         if res is None:
             continue

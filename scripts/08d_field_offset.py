@@ -120,7 +120,7 @@ def snap_yards(track, df, *, n_frames: int = 3):
         for row in df[df["frame"] == f].itertuples():
             try:
                 xs.append(ground_point((0.5 * (row.bbox_x1 + row.bbox_x2), float(row.bbox_y2)),
-                                       K, R, t)[0])
+                                       K, R, t, intr.dist)[0])
             except Exception:
                 continue
     if not xs:
@@ -140,7 +140,7 @@ def player_heights(track, df, frames):
         K, R, t = intr.K(), pose.R, pose.t
         foot = (0.5 * (row.bbox_x1 + row.bbox_x2), float(row.bbox_y2))
         try:
-            g = ground_point(foot, K, R, t)
+            g = ground_point(foot, K, R, t, intr.dist)
         except Exception:
             continue
         top = K @ (R @ (np.asarray(g) + [0, 0, EXPECTED_HEIGHT_M]) + t)

@@ -23,6 +23,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from nfl_gsplat.utils.geometry import undistort_uv
+
 GAP_NUMBER_M: float = 3.5      # a number read in both cameras: position only has to be plausible
 GAP_POSITION_M: float = 2.0    # no number: the kit must agree and the mean offset be this close
 MIN_OVERLAP: int = 6           # 15 -> 6 measured twice on play 1: +5/+6 pairs, +1 player paired per frame, cross-kit still 0
@@ -243,6 +245,11 @@ def cam_tracks_from_frame(df, cams, *, kit_margin: float = 0.4, min_number_votes
     from nfl_gsplat.calibration.from_players import feet_of
     from nfl_gsplat.calibration.joint_views import ground_points
 
+    def _recorded_feet(tr, f, box):
+        feet = feet_of(box[None])
+        dist = tr.distortion(f)                         # box feet are recorded pixels
+        return feet if dist is None else undistort_uv(feet, tr.K[f], dist)
+
     B = ["bbox_x1", "bbox_y1", "bbox_x2", "bbox_y2"]
     out = {"sideline": [], "endzone": []}
     for (cam, tid), g in df.groupby(["cam", "track_id"]):
@@ -257,7 +264,7 @@ def cam_tracks_from_frame(df, cams, *, kit_margin: float = 0.4, min_number_votes
             continue
         pts = np.stack([np.asarray(ankles[(cam, int(f), int(tid))], float)[:2]
                         if ankles is not None and (cam, int(f), int(tid)) in ankles
-                        else ground_points((tr.K[f], tr.R[f], tr.t[f]), feet_of(b[None]))[0]
+                        else ground_points((tr.K[f], tr.R[f], tr.t[f]), _recorded_feet(tr, f, b))[0]
                         for f, b in zip(fr[ok], g[B].to_numpy()[ok])])
         fin = np.isfinite(pts).all(1)
         fr, pts = fr[ok][fin], pts[fin]

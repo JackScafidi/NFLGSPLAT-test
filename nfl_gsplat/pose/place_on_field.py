@@ -21,12 +21,17 @@ ankle's own height above the turf is accounted for.
 
 Frame matches the rest of the project: X along the field's length, Y across it,
 Z up, origin at the centre, playing surface at Z = 0.
+
+LENS. ``foot_uv`` is a recorded pixel. Every function here takes ``dist``, the
+frame's ``(k1, k2)`` (``CameraTrack.distortion(f)`` or ``CameraIntrinsics.dist``),
+and undistorts the foot pixel before the ray is cast; None is the pinhole path.
 """
 from __future__ import annotations
 
 import numpy as np
 
 from nfl_gsplat.errors import CalibrationError
+from nfl_gsplat.utils.geometry import undistort_uv
 
 # Height above the turf at which the foot REFERENCE joint is pinned. The ankle
 # joint is not the sole of the foot; ignoring the difference sinks every
@@ -47,7 +52,7 @@ ANKLE_HEIGHT_M: float = 0.08
 _FOOT_QUANTILE: float = 0.05
 
 
-def ground_point(foot_uv, k_mat, rot, tvec):
+def ground_point(foot_uv, k_mat, rot, tvec, dist=None):
     """Where the ray through ``foot_uv`` meets the field plane, in world metres.
 
     Raises rather than returning a bogus point when the ray runs parallel to the
@@ -57,6 +62,12 @@ def ground_point(foot_uv, k_mat, rot, tvec):
     k_mat = np.asarray(k_mat, float)
     rot = np.asarray(rot, float)
     centre = -rot.T @ np.asarray(tvec, float)
+    if dist is not None:
+        foot_uv = undistort_uv(np.asarray(foot_uv, float).reshape(2), k_mat, dist)
+        if not np.isfinite(foot_uv).all():
+            raise CalibrationError(
+                "foot pixel lies outside the radius this lens records (past its "
+                "distortion's fold-over); the detection or the lens model is wrong.")
 
     direction = rot.T @ (np.linalg.inv(k_mat) @ np.array([foot_uv[0], foot_uv[1], 1.0]))
     if abs(direction[2]) < 1e-9:
@@ -72,7 +83,7 @@ def ground_point(foot_uv, k_mat, rot, tvec):
 
 
 def place_skeleton(joints_cam, foot_uv, k_mat, rot, tvec, *,
-                   ankle_height_m: float = ANKLE_HEIGHT_M):
+                   ankle_height_m: float = ANKLE_HEIGHT_M, dist=None):
     """Rotate a root-relative skeleton into world axes and stand it on the field.
 
     ``joints_cam`` is ``[J, 3]`` root-relative, in the camera's axes.
@@ -84,12 +95,12 @@ def place_skeleton(joints_cam, foot_uv, k_mat, rot, tvec, *,
     and the principal point, which is small for a player-sized box.
     """
     rot_world, offset = placement_transform(joints_cam, foot_uv, k_mat, rot,
-                                            tvec, ankle_height_m=ankle_height_m)
+                                            tvec, ankle_height_m=ankle_height_m, dist=dist)
     return (rot_world @ np.asarray(joints_cam, float).T).T + offset
 
 
 def placement_transform(joints_cam, foot_uv, k_mat, rot, tvec, *,
-                        ankle_height_m: float = ANKLE_HEIGHT_M):
+                        ankle_height_m: float = ANKLE_HEIGHT_M, dist=None):
     """``(rot_world, offset)`` taking camera-axis points to field coordinates.
 
     Exposed because a MESH has to move with its skeleton. The transform is
@@ -102,7 +113,7 @@ def placement_transform(joints_cam, foot_uv, k_mat, rot, tvec, *,
     if joints_cam.ndim != 2 or joints_cam.shape[1] != 3:
         raise ValueError(f"joints_cam must be [J, 3], got {joints_cam.shape}")
 
-    ground = ground_point(foot_uv, k_mat, rot, tvec)
+    ground = ground_point(foot_uv, k_mat, rot, tvec, dist)
 
     # camera axes -> world axes (rotation only; position comes from the ground)
     rot_world = np.asarray(rot, float).T
@@ -124,7 +135,7 @@ def placement_transform(joints_cam, foot_uv, k_mat, rot, tvec, *,
 
 
 def place_mesh(vertices_cam, joints_cam, foot_uv, k_mat, rot, tvec, *,
-               ankle_height_m: float = ANKLE_HEIGHT_M):
+               ankle_height_m: float = ANKLE_HEIGHT_M, dist=None):
     """Same placement as :func:`place_skeleton`, applied to mesh vertices.
 
     ``joints_cam`` still drives the transform, so the mesh stays rigidly
@@ -134,7 +145,7 @@ def place_mesh(vertices_cam, joints_cam, foot_uv, k_mat, rot, tvec, *,
     if vertices_cam.ndim != 2 or vertices_cam.shape[1] != 3:
         raise ValueError(f"vertices_cam must be [V, 3], got {vertices_cam.shape}")
     rot_world, offset = placement_transform(joints_cam, foot_uv, k_mat, rot,
-                                            tvec, ankle_height_m=ankle_height_m)
+                                            tvec, ankle_height_m=ankle_height_m, dist=dist)
     return (rot_world @ vertices_cam.T).T + offset
 
 
