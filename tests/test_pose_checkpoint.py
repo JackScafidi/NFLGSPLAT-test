@@ -17,7 +17,7 @@ import pandas as pd
 import pytest
 
 from nfl_gsplat.errors import SetupError
-from nfl_gsplat.pose.pose_checkpoint import PoseCheckpoint, frame_key, frame_keys_of
+from nfl_gsplat.pose.pose_checkpoint import PoseCheckpoint, crop_boxes_of, frame_key, frame_keys_of
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "05c_pose_play.py"
 
@@ -25,6 +25,10 @@ SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "05c_pose_play.py"
 def _tracks(rows):
     return pd.DataFrame(rows, columns=["cam", "frame", "track_id",
                                        "bbox_x1", "bbox_y1", "bbox_x2", "bbox_y2"])
+
+
+def _boxes(df, w=300, h=200):
+    return crop_boxes_of(df, w, h, 16, 32)
 
 
 def test_frame_key_ignores_row_order_and_subpixel_noise():
@@ -100,20 +104,54 @@ def test_frames_whose_boxes_changed_are_posed_again(tmp_path):
     after = _tracks([("sideline", 0, 2, 0, 0, 40, 90), ("sideline", 0, 1, 50, 0, 90, 90),
                      ("sideline", 6, 1, 0, 0, 40, 90)])
     again = PoseCheckpoint(tmp_path / "p.json", "sideline", 6).load()
-    counts = again.reconcile(frame_keys_of(after))
-    assert counts == {"kept": 1, "stale": 1, "unchecked": 0, "gone": 1}
+    counts = again.reconcile(frame_keys_of(after), _boxes(after))
+    assert counts == {"kept": 1, "stale": 1, "legacy_kept": 0, "legacy_dropped": 0, "gone": 1}
     assert again.done({0, 6, 12}) == {6}
 
 
-def test_a_cache_written_before_keys_still_resumes(tmp_path):
-    out = tmp_path / "p.json"
+def _legacy(out, frames):
     with open(out, "wb") as fh:
-        pickle.dump({"cam": "sideline", "stride": 6, "frames": {0: {1: {}}, 6: {1: {}}}}, fh)
+        pickle.dump({"cam": "sideline", "stride": 6, "frames": frames}, fh)
+
+
+def test_a_cache_written_before_keys_resumes_when_its_boxes_are_todays(tmp_path):
+    out = tmp_path / "p.json"
+    _legacy(out, {0: {1: {"bbox": np.float32([0, 0, 40, 90])}},
+                  6: {1: {"bbox": np.float32([0, 0, 40, 90])}}})
+    today = _tracks([("sideline", 0, 1, 0, 0, 40.7, 90), ("sideline", 6, 1, 0, 0, 40, 90)])
     ck = PoseCheckpoint(out, "sideline", 6).load()
-    counts = ck.reconcile(frame_keys_of(_tracks([("sideline", 0, 1, 0, 0, 40, 90),
-                                                 ("sideline", 6, 1, 0, 0, 40, 90)])))
-    assert counts["unchecked"] == 2
+    counts = ck.reconcile(frame_keys_of(today), _boxes(today))
+    assert counts["legacy_kept"] == 2 and counts["legacy_dropped"] == 0
     assert ck.done({0, 6, 12}) == {0, 6}
+    assert ck.keys[0] == frame_keys_of(today)[0]          # checked once, keyed from now on
+
+
+def test_a_cache_written_before_keys_is_not_trusted_after_a_relabel(tmp_path):
+    """Play 1's caches have no keys. After link re-ran and swapped two ids, keeping
+    them would pose each man as the other: the case the keys exist for."""
+    out = tmp_path / "p.json"
+    _legacy(out, {0: {1: {"bbox": np.float32([10, 10, 60, 110])}, 2: {"bbox": np.float32([100, 10, 150, 110])}},
+                  6: {1: {"bbox": np.float32([10, 10, 60, 110])}, 2: {"bbox": np.float32([100, 10, 150, 110])}},
+                  12: {1: {}}})
+    today = _tracks([("sideline", 0, 1, 10, 10, 60, 110), ("sideline", 0, 2, 100, 10, 150, 110),
+                     ("sideline", 6, 2, 10, 10, 60, 110), ("sideline", 6, 1, 100, 10, 150, 110),
+                     ("sideline", 12, 1, 10, 10, 60, 110)])
+    ck = PoseCheckpoint(out, "sideline", 6).load()
+    counts = ck.reconcile(frame_keys_of(today), _boxes(today))
+    assert counts["legacy_kept"] == 1 and counts["legacy_dropped"] == 2
+    assert ck.done({0, 6, 12}) == {0}       # 12's record has no box, so it can't be checked
+
+
+def test_legacy_frames_are_compared_as_05c_crops_them(tmp_path):
+    """A box too small to pose is not expected in the cache, and a box over the frame's
+    edge is compared clamped, as 05c crops it."""
+    out = tmp_path / "p.json"
+    _legacy(out, {0: {1: {"bbox": np.float32([0, 0, 40, 90])}, 6: {"bbox": np.float32([260, 0, 300, 90])}}})
+    today = _tracks([("sideline", 0, 1, 0, 0, 40, 90), ("sideline", 0, 5, 200, 0, 205, 10),
+                     ("sideline", 0, 6, 260, 0, 330, 90)])
+    assert _boxes(today)[0] == {1: (0, 0, 40, 90), 6: (260, 0, 300, 90)}
+    ck = PoseCheckpoint(out, "sideline", 6).load()
+    assert ck.reconcile(frame_keys_of(today), _boxes(today))["legacy_kept"] == 1
 
 
 # -- 05c end to end, network and video stubbed --------------------------------------
@@ -216,3 +254,36 @@ def test_05c_no_resume_drops_old_shards(tmp_path, monkeypatch):
     _run(_load_script(monkeypatch, 16, calls), monkeypatch, play, out, "--no-resume")
     blob = pickle.load(open(out, "rb"))
     assert 9 not in blob["frames"][0]
+
+
+def test_05c_reposes_a_legacy_cache_after_a_relabel(tmp_path, monkeypatch):
+    play, out = tmp_path, tmp_path / "poses_sideline.json"
+    _write_tracks(play, 16)
+    calls: list[int] = []
+    _run(_load_script(monkeypatch, 16, calls), monkeypatch, play, out)
+    blob = pickle.load(open(out, "rb"))
+    blob.pop("frame_keys")                  # as play 1's caches are: written before keys
+    with open(out, "wb") as fh:
+        pickle.dump(blob, fh)
+    _write_tracks(play, 16, swap_from=8)
+    calls.clear()
+    _run(_load_script(monkeypatch, 16, calls), monkeypatch, play, out)
+    assert sum(calls) == 16                 # frames 8..15, two crops each; 0..7 verified and kept
+    blob = pickle.load(open(out, "rb"))
+    assert float(blob["frames"][8][1]["bbox"][0]) == 100.0
+    assert float(blob["frames"][0][1]["bbox"][0]) == 10.0
+    assert sorted(blob["frame_keys"]) == list(range(16))
+
+
+def test_05c_ids_reposes_an_asked_id_that_moved(tmp_path, monkeypatch):
+    play, out = tmp_path, tmp_path / "poses_sideline.json"
+    _write_tracks(play, 8)
+    calls: list[int] = []
+    _run(_load_script(monkeypatch, 8, calls), monkeypatch, play, out)
+    _write_tracks(play, 8, swap_from=4)
+    calls.clear()
+    _run(_load_script(monkeypatch, 8, calls), monkeypatch, play, out, "--ids", "1")
+    assert sum(calls) == 4                  # id 1 on frames 4..7 only
+    blob = pickle.load(open(out, "rb"))
+    assert float(blob["frames"][5][1]["bbox"][0]) == 100.0
+    assert float(blob["frames"][1][1]["bbox"][0]) == 10.0

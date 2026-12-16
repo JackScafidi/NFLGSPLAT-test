@@ -20,9 +20,12 @@ then the shards. Every posed frame records a key: a hash of the boxes it was
 posed from (track id and integer box per row, the same ints the crops use).
 A cached frame counts as done only when its key matches the frame's rows in
 the current ``tracks.parquet``; a frame whose rows changed is dropped and
-posed again. Frames from a cache written before keys existed are kept as
-they are, with a warning, so play 1's caches still resume. At the end the
-final file is written atomically and the shards are removed.
+posed again. A frame from a cache written before keys existed is checked by
+the crop boxes its records hold: it is kept (and given today's key) only when
+they equal today's crop boxes exactly, and is posed again otherwise, so play
+1's caches resume when nothing changed and are never trusted when something
+did. At the end the final file is written atomically and the shards are
+removed.
 
 The final file keeps its format (``cam``, ``stride``, ``frames``) and gains
 ``frame_keys``; every reader indexes ``["frames"]`` and ``.get("stride")``.
@@ -34,6 +37,8 @@ import pickle
 import shutil
 from pathlib import Path
 from typing import Iterable, Mapping
+
+import numpy as np
 
 from nfl_gsplat.errors import SetupError
 from nfl_gsplat.utils.io import atomic_pickle
@@ -53,6 +58,32 @@ def frame_key(rows: Iterable[tuple[int, float, float, float, float]]) -> str:
     for it in items:
         h.update((",".join(map(str, it)) + ";").encode("ascii"))
     return h.hexdigest()
+
+
+def crop_box(x1, y1, x2, y2, w: int, h: int, min_w: int, min_h: int):
+    """The integer crop 05c poses a row's box from, clamped to the frame, or None when
+    it is too small to pose. One rule for posing and for checking a cache."""
+    b = (max(0, int(x1)), max(0, int(y1)), min(int(w), int(x2)), min(int(h), int(y2)))
+    return b if b[2] - b[0] >= min_w and b[3] - b[1] >= min_h else None
+
+
+def crop_boxes_of(df, w: int, h: int, min_w: int, min_h: int) -> dict[int, dict[int, tuple]]:
+    """``{frame: {track_id: crop box}}`` for a tracks table filtered to one camera,
+    leaving out the boxes 05c skips as too small."""
+    out: dict[int, dict[int, tuple]] = {}
+    cols = ["frame", "track_id", "bbox_x1", "bbox_y1", "bbox_x2", "bbox_y2"]
+    for f, t, x1, y1, x2, y2 in df[cols].itertuples(index=False, name=None):
+        b = crop_box(x1, y1, x2, y2, w, h, min_w, min_h)
+        if b is not None:
+            out.setdefault(int(f), {})[int(t)] = b
+    return out
+
+
+def posed_box(rec) -> tuple | None:
+    """The crop box a cached pose record was posed from (05c stores it as ``bbox``)."""
+    if not isinstance(rec, Mapping) or rec.get("bbox") is None:
+        return None
+    return tuple(int(v) for v in np.asarray(rec["bbox"]).ravel())
 
 
 def frame_keys_of(df) -> dict[int, str]:
@@ -92,7 +123,8 @@ class PoseCheckpoint:
         batch only (shards are written atomically, so this is disk damage)."""
         if self.out.exists():
             try:
-                blob = pickle.load(open(self.out, "rb"))
+                with open(self.out, "rb") as fh:
+                    blob = pickle.load(fh)
             except Exception as exc:  # noqa: BLE001 - pickle has no single failure type
                 # Written atomically since this module exists, so a bad final file is
                 # either disk damage or a cache truncated by the old non-atomic writer.
@@ -105,7 +137,8 @@ class PoseCheckpoint:
         shards = sorted(self.shard_dir.glob("*.pkl")) if self.shard_dir.is_dir() else []
         for p in shards:
             try:
-                blob = pickle.load(open(p, "rb"))
+                with open(p, "rb") as fh:
+                    blob = pickle.load(fh)
             except Exception as exc:  # noqa: BLE001
                 _LOG.warning("checkpoint shard %s is unreadable (%s: %s); its frames are posed again",
                              p, type(exc).__name__, exc)
@@ -116,34 +149,50 @@ class PoseCheckpoint:
                 if any(p.stem.isdigit() for p in shards) else len(shards) + 1
         return self
 
-    def reconcile(self, current: Mapping[int, str]) -> dict:
-        """Drop cached frames whose rows changed since they were posed.
+    def reconcile(self, current: Mapping[int, str], boxes: Mapping[int, Mapping[int, tuple]]) -> dict:
+        """Drop cached frames that were posed from other boxes than today's.
 
-        ``current`` = :func:`frame_keys_of` the camera's tracks today. Returns counts:
-        ``kept`` frames whose key matches, ``stale`` dropped, ``unchecked`` legacy frames
-        with no key (kept), ``gone`` cached frames with no rows today (dropped: their
-        ids no longer exist).
+        ``current`` = :func:`frame_keys_of` the camera's tracks today, ``boxes`` =
+        :func:`crop_boxes_of` them. Returns counts: ``kept`` keyed frames whose key
+        matches, ``stale`` keyed frames dropped, ``legacy_kept`` frames from a cache
+        written before keys whose crop boxes equal today's (they take today's key),
+        ``legacy_dropped`` such frames that differ, and ``gone`` cached frames with no
+        rows today (their ids no longer exist).
         """
+        gone = [f for f in set(self.frames) | set(self.keys) if f not in current]
         stale = [f for f, k in self.keys.items() if f in current and current[f] != k]
-        gone = [f for f in list(self.frames) if f not in current]
-        for f in stale + gone:
+        for f in gone + stale:
             self.frames.pop(f, None)
             self.keys.pop(f, None)
-        unchecked = [f for f in self.frames if f not in self.keys]
-        if stale or gone:
+        legacy_kept, legacy_dropped = [], []
+        for f in [f for f in self.frames if f not in self.keys]:
+            posed = {int(t): posed_box(r) for t, r in self.frames[f].items()}
+            if posed == dict(boxes.get(f, {})):
+                self.keys[f] = current[f]
+                legacy_kept.append(f)
+            else:
+                self.frames.pop(f)
+                legacy_dropped.append(f)
+        if stale or gone or legacy_dropped:
             _LOG.warning("pose cache %s: %d frames posed from boxes that have since changed and %d "
                          "frames with no boxes today are dropped and posed again (a stage that "
                          "rewrites tracks.parquet ran after this cache was made)",
-                         self.out.name, len(stale), len(gone))
-        if unchecked:
-            _LOG.warning("pose cache %s: %d frames predate the input check; kept as they are",
-                         self.out.name, len(unchecked))
-        return {"kept": len(self.keys), "stale": len(stale), "unchecked": len(unchecked),
+                         self.out.name, len(stale) + len(legacy_dropped), len(gone))
+        return {"kept": len(self.keys) - len(legacy_kept), "stale": len(stale),
+                "legacy_kept": len(legacy_kept), "legacy_dropped": len(legacy_dropped),
                 "gone": len(gone)}
 
     def done(self, wanted: Iterable[int]) -> set[int]:
-        """Frames of ``wanted`` that need no posing: keyed (and so checked) or legacy."""
-        return {int(f) for f in wanted if int(f) in self.keys or int(f) in self.frames}
+        """Frames of ``wanted`` that need no posing: those checked by :meth:`reconcile`."""
+        return {int(f) for f in wanted if int(f) in self.keys}
+
+    def done_for(self, frame: int, ids: Iterable[int], boxes: Mapping[int, tuple]) -> bool:
+        """For ``--ids``: whether every asked id that has a crop on ``frame`` today is
+        cached there, posed from that same crop. A record of an asked id posed from
+        another box (the id moved since) does not count."""
+        have = self.frames.get(int(frame), {})
+        return all(t in have and posed_box(have[t]) == tuple(b)
+                   for t, b in boxes.items() if t in set(ids))
 
     # -- writing -------------------------------------------------------------
     def add_batch(self, frames: Mapping[int, dict], keys: Mapping[int, str]) -> Path:
