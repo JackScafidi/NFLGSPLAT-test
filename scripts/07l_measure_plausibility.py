@@ -56,6 +56,7 @@ def joints_for(tl, model, lo, hi):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--play-dir", required=True)
+    ap.add_argument("--teams", required=True, help="the game's two team codes, A,B (the census counts 11 of each)")
     ap.add_argument("--tag", required=True, help="version label for the report file, e.g. v40")
     ap.add_argument("--lo", type=int, default=None, help="live window start (default: play_end.json's snap, else 300)")
     ap.add_argument("--hi", type=int, default=None, help="live window end (default: play_end.json's end, else 460)")
@@ -64,6 +65,9 @@ def main():
     ap.add_argument("--body-models", default=str(settings.get().body_models))
     ap.add_argument("--out", default=None)
     args = ap.parse_args()
+    teams = tuple(t.strip() for t in args.teams.split(","))
+    if len(teams) != 2 or not all(teams):
+        ap.error(f"--teams needs two team codes, A,B (got {args.teams!r})")
     if args.lo is None or args.hi is None:
         import json
 
@@ -103,7 +107,7 @@ def main():
                   f"({prep['full']} fully), mean {prep['mean_move_rad']:.3f} rad, of {prep['scored']} scored")
     pos = mr.positions_by_id(tl.states)
     joints = joints_for(tl, model, args.lo, args.hi) if args.joints else None
-    rep = mr.summarize(pos, tl.states, team_of(P), lo=args.lo, hi=args.hi, joints_by_id=joints)
+    rep = mr.summarize(pos, tl.states, team_of(P), teams=teams, lo=args.lo, hi=args.hi, joints_by_id=joints)
     live_bp = [np.asarray(s.body_pose, float).reshape(21, 3) for f in tl.frames if args.lo <= f <= args.hi
                for s in tl.states.get(f, ())]
     rep["joint_limits"] = mr.hinge_violations(np.stack(live_bp) if live_bp else np.zeros((0, 21, 3)))
@@ -131,7 +135,7 @@ def main():
     print(f"root jitter m/frame^2  full p50 {rj['full']['p50']:.4f} p90 {rj['full']['p90']:.4f} p99 {rj['full']['p99']:.4f}"
           f"   live p50 {rj['live']['p50']:.4f} p90 {rj['live']['p90']:.4f} p99 {rj['live']['p99']:.4f}")
     print("       worst live: " + ", ".join(f"id {w['pid']} {w['p90']:.3f}" for w in rj["worst_live"][:6]))
-    print(f"census |KC-11|+|BAL-11|  live {ce['live']:.2f} ({ce['live_teams']})   full {ce['full']:.2f}")
+    print(f"census |{teams[0]}-11|+|{teams[1]}-11|  live {ce['live']:.2f} ({ce['live_teams']})   full {ce['full']:.2f}")
     jl = rep["joint_limits"]
     print(f"hinges (live, {jl['n']} body-frames): hyperextended {100 * jl['hyperextended']:.1f}%  "
           f"off-axis {100 * jl['off_axis']:.1f}%   (share of hinge-frames; a knee does neither)")

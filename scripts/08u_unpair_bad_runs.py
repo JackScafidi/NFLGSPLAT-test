@@ -121,19 +121,22 @@ def plan_unpairings(S: dict, E: dict, *, ctrl_m: float = CTRL_M, min_run: int = 
     return plan
 
 
-def team_from_kit(rows: pd.DataFrame, min_rows: int = 4):
+def team_from_kit(rows: pd.DataFrame, coloured: str, white: str, min_rows: int = 4):
+    """The team a run of rows belongs to by its own kit_margin majority (positive = coloured kit)."""
     if "kit_margin" not in rows.columns:
         return None
     mg = rows["kit_margin"].to_numpy(float)
     mg = mg[np.isfinite(mg)]
     if len(mg) < min_rows:
         return None
-    return "KC" if float(np.mean(mg > 0)) > 0.5 else "BAL"
+    return coloured if float(np.mean(mg > 0)) > 0.5 else white
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--play-dir", required=True, type=Path)
+    ap.add_argument("--coloured-kit", required=True, help="team code wearing the coloured kit (meta.yaml coloured_kit)")
+    ap.add_argument("--white-kit", required=True, help="team code wearing the white kit")
     ap.add_argument("--apply", action="store_true", help="write the tables (default: dry run)")
     ap.add_argument("--only", type=int, nargs="*", default=None, help="restrict to these global ids")
     args = ap.parse_args()
@@ -195,7 +198,7 @@ def main() -> None:
         n_ident = 0
         for pid, new, _m, _mk in assigned:
             src = merged.get(pid)
-            team = team_from_kit(raw[raw["global_player_id"] == new])
+            team = team_from_kit(raw[raw["global_player_id"] == new], args.coloured_kit, args.white_kit)
             if src is None or team is None:
                 print(f"  id {new}: no identity written (source {src is not None}, team {team})")
                 continue

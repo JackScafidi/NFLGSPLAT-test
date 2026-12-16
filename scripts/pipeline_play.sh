@@ -9,7 +9,7 @@
 #
 # Stages (play-dir relative):
 #   paint     scripts/08 (full paint solve of the sideline + endzone)  -> recon.npz     [--from-paint only]
-#   export    scripts/08b                                             -> cameras.npz, tracks.parquet
+#   export    scripts/08b (reads $P/recon.npz, or $RECON; no fallback)  -> cameras.npz, tracks.parquet
 #   refine    scripts/08e (every frame's camera to the paint)     -> cameras.npz
 #   shift     scripts/08d --no-rows --apply                           -> cameras.npz in the field frame
 #   endzone   scripts/08 --sideline-from (mirror check)               -> recon_abs.npz, then 08b again
@@ -90,8 +90,6 @@ DIAG="$NFLG_DIAG_DIR"; mkdir -p "$DIAG"
 
 P="$1"; SIDE="$2"; END="$3"; LOS="$4"; shift 4
 PLAY="$(basename "$P")"
-RED="${RED:-KC}"; WHITE="${WHITE:-BAL}"          # the saturated and the white kit (08f, render.uniform)
-OFFENCE="${OFFENCE:-$RED}"                       # the team with the ball: its formation gives the roles (08n)
 SEED_FROM="${SEED_FROM:-}"                       # a solved play-dir of the same game: its sideline mount seeds 08
 GRID_PX="${GRID_PX:-}"                           # widen 08's grid judge for ONE play (px); printed with the verdict
 FRESH=0; FROM_PAINT=0
@@ -101,6 +99,23 @@ done
 ROOT="$(dirname "$P")"
 NAME="$(basename "$P")"
 mkdir -p "$P"
+# The game's facts (season, week, teams, kits, fps) are resolved ONCE, here, from the
+# play's meta.yaml, and every stage gets them as explicit flags. No stage defaults to a game.
+if [ -f "$P/meta.yaml" ]; then
+  META_SHELL="$("$PYN" -m nfl_gsplat.utils.meta --shell "$P")" || { echo "$META_SHELL"; exit 1; }
+  eval "$META_SHELL"
+fi
+# RED = the coloured kit's team, WHITE = the other; WEEK = the nflverse week. Environment beats meta.yaml.
+RED="${RED:-${NFLG_COLOURED_KIT:-}}"; WHITE="${WHITE:-${NFLG_WHITE_KIT:-}}"   # the saturated and the white kit (08f, render.uniform)
+WEEK="${WEEK:-${NFLG_WEEK:-}}"
+missing=""
+[ -n "$RED" ] || missing="$missing RED"
+[ -n "$WHITE" ] || missing="$missing WHITE"
+[ -n "$WEEK" ] || missing="$missing WEEK"
+if [ -n "$missing" ]; then
+  echo "missing:$missing -- set coloured_kit: / week: in $P/meta.yaml (the white kit is the other team), or the RED / WHITE / WEEK environment variables (remote runs: the play options)"; exit 1
+fi
+OFFENCE="${OFFENCE:-$RED}"                       # the team with the ball: its formation gives the roles (08n)
 
 log()  { echo; echo "=== $(date +%H:%M:%S) [$NAME] $1"; }
 done_() { [ -f "$P/.done_$1" ]; }
@@ -125,7 +140,8 @@ fi
 
 if ! done_ export; then
   log "export (08b)"
-  RECON="$P/recon.npz"; [ -f "$RECON" ] || RECON="$DIAG/all22_reconstruction.npz"
+  RECON="${RECON:-$P/recon.npz}"
+  [ -f "$RECON" ] || { echo "no reconstruction at $RECON: run with --from-paint on a fresh play-dir, or set RECON to a reconstruction made for THIS play"; fail export; }
   "$PYN" scripts/08b_export_play_dir.py --recon "$RECON" --root "$ROOT" --sideline "$SIDE" --endzone "$END" --out "$P" \
      2>&1 | grep -v "Warning\|warn" | grep -E "cameras:|linked|tracks.parquet" || fail export
   # Every later stage reads the clips from the play-dir (05l, 08e, 05c, 05i,
@@ -243,11 +259,11 @@ fi
 
 if ! done_ identity; then
   log "identity (08c)"
-  "$PYN" scripts/08c_identity_all22.py --play-dir "$P" --week 1 --saturated "$RED" $KICK_FLAG 2>&1 | grep -v "Warning\|warn" | grep -E "OCR:|kit split|Error" || fail identity
+  "$PYN" scripts/08c_identity_all22.py --play-dir "$P" --week "$WEEK" --teams "$RED,$WHITE" --saturated "$RED" $KICK_FLAG 2>&1 | grep -v "Warning\|warn" | grep -E "OCR:|kit split|Error" || fail identity
   # pair the camera tracks by appearance (number, kit) then position (08i), and name the paired ids
   "$PYN" scripts/08i_pair_by_appearance.py --play-dir "$P" 2>&1 | grep -v "Warning\|warn" || fail identity
   cp "$P/tracks_identity.parquet" "$P/tracks.parquet"
-  "$PYN" scripts/08c_identity_all22.py --play-dir "$P" --week 1 --saturated "$RED" $KICK_FLAG --from-cache 2>&1 | grep -v "Warning\|warn" | tail -6 || fail identity
+  "$PYN" scripts/08c_identity_all22.py --play-dir "$P" --week "$WEEK" --teams "$RED,$WHITE" --saturated "$RED" $KICK_FLAG --from-cache 2>&1 | grep -v "Warning\|warn" | tail -6 || fail identity
   # --saturated: the coloured kit's team is RED by construction (rule D, the
   # kit decides the roster, 2026-09-05); the roster vote prints as a check.
   mark identity
@@ -289,7 +305,7 @@ if ! done_ repair; then
   "$PYN" scripts/08i_pair_by_appearance.py --play-dir "$P" --tracks "$P/tracks_identity_unpaired.parquet" --lag "$LAG" 2>&1 | grep -v "Warning\|warn" | tail -2 || fail repair
   "$PYS" scripts/08m_relabel_caches.py --play-dir "$P" --old "$P/tracks.parquet" --new "$P/tracks_identity.parquet" 2>&1 | grep -v "Warning\|warn" || fail repair
   cp "$P/tracks_identity.parquet" "$P/tracks.parquet"
-  "$PYN" scripts/08c_identity_all22.py --play-dir "$P" --week 1 --saturated "$RED" $KICK_FLAG --from-cache 2>&1 | grep -v "Warning\|warn" | tail -3 || fail repair
+  "$PYN" scripts/08c_identity_all22.py --play-dir "$P" --week "$WEEK" --teams "$RED,$WHITE" --saturated "$RED" $KICK_FLAG --from-cache 2>&1 | grep -v "Warning\|warn" | tail -3 || fail repair
   mark repair
 fi
 
@@ -299,7 +315,7 @@ if ! done_ twins; then
   # their ankle rays on the turf, not by their boxes. The ids change, so 08c names them again.
   log "fold the ids that hold one body (08o), name them again"
   "$PYS" scripts/08o_merge_twins.py --play-dir "$P" 2>&1 | grep -v "Warning\|warn" || fail twins
-  "$PYN" scripts/08c_identity_all22.py --play-dir "$P" --week 1 --saturated "$RED" $KICK_FLAG --from-cache 2>&1 | grep -v "Warning\|warn" | tail -2 || fail twins
+  "$PYN" scripts/08c_identity_all22.py --play-dir "$P" --week "$WEEK" --teams "$RED,$WHITE" --saturated "$RED" $KICK_FLAG --from-cache 2>&1 | grep -v "Warning\|warn" | tail -2 || fail twins
   mark twins
 fi
 
@@ -325,7 +341,7 @@ if ! done_ pair; then
   if [ -s "$P/pair_proposal.json" ] && grep -q '"rejected": null' "$P/pair_proposal.json"; then
     "$PYN" scripts/08s_apply_pairs.py --play-dir "$P" $PAIR_APPLY 2>&1 \
        | grep -v "Warning\|warn" | grep -E "proposals|moved|gives up|now has|Error|Traceback" || fail pair
-    "$PYN" scripts/08c_identity_all22.py --play-dir "$P" --week 1 --saturated "$RED" $KICK_FLAG --from-cache 2>&1 | grep -v "Warning\|warn" | tail -2 || fail pair
+    "$PYN" scripts/08c_identity_all22.py --play-dir "$P" --week "$WEEK" --teams "$RED,$WHITE" --saturated "$RED" $KICK_FLAG --from-cache 2>&1 | grep -v "Warning\|warn" | tail -2 || fail pair
   else
     log "pair: no proposal survived the gate; tables unchanged"
   fi
@@ -351,13 +367,13 @@ if ! done_ switches; then
   # snapshot first: 08v carries posed frames across every relabel below by joining this table to the
   # result on (cam, frame, track_id), so the caches stop rendering fragments default-posed
   cp "$P/tracks.parquet" "$P/tracks.parquet.preswitches"
-  "$PYN" scripts/08u_unpair_bad_runs.py --play-dir "$P" --apply 2>&1 \
+  "$PYN" scripts/08u_unpair_bad_runs.py --play-dir "$P" --coloured-kit "$RED" --white-kit "$WHITE" --apply 2>&1 \
      | grep -v "Warning\|warn" | grep -E "intervals|rows moved|identit|Error|Traceback" || fail switches
   # 08t reports ONE cut per id (the earliest), and the fragments it creates carry switches of their
   # own: play 1 needed four passes to a fixpoint (25 + 8 + 4 + 0 cuts, six of them inside the live
   # play on first-pass fragments). Loop until a pass cuts nothing.
   for pass in 1 2 3 4 5 6 7 8; do
-    out="$("$PYN" scripts/08t_cut_track_switches.py --play-dir "$P" --max-frame "${CUT_TO_FRAME:-999999}" --apply 2>&1 \
+    out="$("$PYN" scripts/08t_cut_track_switches.py --play-dir "$P" --max-frame "${CUT_TO_FRAME:-999999}" --coloured-kit "$RED" --white-kit "$WHITE" --apply 2>&1 \
        | grep -v "Warning\|warn" | grep -E "cuts|rows moved|Error|Traceback")" || fail switches
     log "08t pass $pass: $(echo "$out" | tr '\n' ' ')"
     case "$out" in *Error*|*Traceback*) fail switches;; *" 0 cuts"*) break;; esac
@@ -427,7 +443,13 @@ fi
 
 if ! done_ teams; then
   log "team per id from torso colour where bimodal (08f; refuses otherwise, identity teams stand)"
-  "$PYN" scripts/08f_team_by_colour.py --play-dir "$P" --red "$RED" --white "$WHITE" 2>&1 | grep -v "Warning\|warn" | grep -E "split|refusing|wrote|Error" || true
+  "$PYN" scripts/08f_team_by_colour.py --play-dir "$P" --red "$RED" --white "$WHITE" 2>&1 | grep -v "Warning\|warn" | grep -E "split|refusing|nothing to split|wrote|Error|error:|Traceback"
+  rc08f="${PIPESTATUS[0]}"
+  case "$rc08f" in
+    0) ;;
+    2|3) log "08f refused (exit $rc08f); the identity teams stand";;
+    *) fail teams;;
+  esac
   mark teams
 fi
 
@@ -461,7 +483,7 @@ fi
 
 log "plausibility rulers on the timeline 05k will draw (07l)"
 GAIT_FLAG=""; [ "${GAIT:-1}" != "0" ] && GAIT_FLAG="--gait"
-"$PYS" scripts/07l_measure_plausibility.py --play-dir "$P" --tag latest --joints $GAIT_FLAG ${LIVE_LO:+--lo "$LIVE_LO"} ${END_LIVE:+--hi "$END_LIVE"} 2>&1 \
+"$PYS" scripts/07l_measure_plausibility.py --play-dir "$P" --tag latest --teams "$RED,$WHITE" --joints $GAIT_FLAG ${LIVE_LO:+--lo "$LIVE_LO"} ${END_LIVE:+--hi "$END_LIVE"} 2>&1 \
    | grep -v "Warning\|warn" | grep -E "^(steps|root|census|joints|report| +worst)|Error|Traceback" || log "07l failed; the render goes ahead unscored"
 
 if ! done_ hifi; then

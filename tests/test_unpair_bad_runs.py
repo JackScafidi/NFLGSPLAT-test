@@ -70,3 +70,13 @@ def test_runs_of():
     frames = list(range(10, 19))
     assert unpair.runs_of(flags, frames, 4) == [(11, 14)]
     assert unpair.runs_of(flags, frames, 2) == [(11, 14), (16, 17)]
+
+
+def test_team_from_kit_returns_the_given_teams_not_a_fixed_pair():
+    import pandas as pd
+
+    coloured = pd.DataFrame({"kit_margin": [0.5, 0.4, 0.6, 0.7, -0.1]})
+    white = pd.DataFrame({"kit_margin": [-0.5, -0.4, -0.6, -0.7, 0.1]})
+    assert unpair.team_from_kit(coloured, "PHI", "DAL") == "PHI"
+    assert unpair.team_from_kit(white, "PHI", "DAL") == "DAL"
+    assert unpair.team_from_kit(coloured.head(3), "PHI", "DAL") is None

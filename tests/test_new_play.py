@@ -32,3 +32,19 @@ def test_scaffold_force_overwrites(tmp_path):
     pd = scaffold_play(tmp_path / "data", season="2024", week=1, away="NO",
                        home="ATL", play="play_001", fps=60.0, force=True)
     assert load_meta(pd.meta_yaml).fps == 60.0
+
+
+def test_scaffold_home_no_and_coloured_kit(tmp_path):
+    pd = scaffold_play(tmp_path / "data", season="2024", week=1, away="ATL",
+                       home="NO", play="play_001", coloured_kit="NO")
+    m = load_meta(pd.meta_yaml)
+    assert m.home_team == "NO"
+    assert m.away_team == "ATL"
+    assert m.coloured_kit == "NO"
+    assert m.white_kit == "ATL"
+
+
+def test_scaffold_rejects_unknown_coloured_kit(tmp_path):
+    with pytest.raises(ValueError, match="coloured_kit"):
+        scaffold_play(tmp_path / "data", season="2024", week=1, away="ATL",
+                      home="NO", play="play_001", coloured_kit="KC")

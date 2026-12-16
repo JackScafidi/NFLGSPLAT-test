@@ -13,7 +13,7 @@ nobody exceeds 0.20 m/frame = 12 m/s) and then traced to their line in the table
 
   WELDED TAIL. The sideline span ends and, after a gap, an ENDZONE span of a different man continues under
   the same id: id 19 = a Kansas City sideline track (14-430) plus a Baltimore endzone track (483-639). The
-  tail's own kit majority reads BAL against the head's KC. The cut goes at the END OF THE SIDELINE SPAN --
+  tail's own kit majority reads the white-kit team against the head's coloured-kit team. The cut goes at the END OF THE SIDELINE SPAN --
   not at the frame where the drawn body's step peaks, which was interpolation racing toward the tail (my
   first cut was there and left the jump in place).
 
@@ -112,19 +112,22 @@ def plan_cuts(S: dict, E: dict, *, v_max: float = V_MAX, min_jump: float = MIN_J
     return [first[p] for p in sorted(first)]
 
 
-def team_from_kit(rows: pd.DataFrame, min_rows: int = 4):
+def team_from_kit(rows: pd.DataFrame, coloured: str, white: str, min_rows: int = 4):
+    """The team a run of rows belongs to by its own kit_margin majority (positive = coloured kit)."""
     if "kit_margin" not in rows.columns:
         return None
     mg = rows["kit_margin"].to_numpy(float)
     mg = mg[np.isfinite(mg)]
     if len(mg) < min_rows:
         return None
-    return "KC" if float(np.mean(mg > 0)) > 0.5 else "BAL"
+    return coloured if float(np.mean(mg > 0)) > 0.5 else white
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--play-dir", required=True, type=Path)
+    ap.add_argument("--coloured-kit", required=True, help="team code wearing the coloured kit (meta.yaml coloured_kit)")
+    ap.add_argument("--white-kit", required=True, help="team code wearing the white kit")
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--only", type=int, nargs="*", default=None)
     ap.add_argument("--max-frame", type=int, default=None,
@@ -168,7 +171,8 @@ def main() -> None:
         if args.max_frame is not None and cut > args.max_frame:
             continue                         # the post-whistle crowd
         head_team = getattr(merged.get(pid), "team", None)
-        tail_team = team_from_kit(raw[rows_after(pid, cut, "sideline") | rows_after(pid, cut, "endzone")])
+        tail_team = team_from_kit(raw[rows_after(pid, cut, "sideline") | rows_after(pid, cut, "endzone")],
+                                  args.coloured_kit, args.white_kit)
         if kind == "tail" and (tail_team is None or tail_team == head_team):
             continue                         # a continuation of the same man: not a switch
         plan.append((pid, cut, kind, detail, head_team, tail_team))

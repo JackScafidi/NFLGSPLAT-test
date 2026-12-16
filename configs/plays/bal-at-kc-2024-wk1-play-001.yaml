@@ -8,3 +8,4 @@ from_paint: true
 options:
   RED: KC
   WHITE: BAL
+  WEEK: "1"

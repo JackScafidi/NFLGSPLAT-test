@@ -26,7 +26,6 @@ import numpy as np
 FPS = 59.94
 STEP_M = 0.25            # a contiguous step past this is a switch or a handover, not running
 STEP_HARD_M = 0.6        # past this even the smoother cannot hide it (v38's 26)
-TEAMS = ("KC", "BAL")
 
 
 def positions_by_id(states_by_frame) -> dict:
@@ -113,7 +112,7 @@ def second_differences(pos_by_id, *, min_count: int = 10) -> dict:
     return out
 
 
-def census_error(states_by_frame, team_of, lo: int, hi: int, *, teams=TEAMS, per_side: int = 11):
+def census_error(states_by_frame, team_of, lo: int, hi: int, *, teams, per_side: int = 11):
     """``(error, per_team_mean)`` over frames lo..hi: error = sum_team |drawn - 11|, meaned over frames.
     ``team_of``: pid -> team label (anything not in ``teams`` -- referees, None -- is not counted)."""
     counts = {t: [] for t in teams}
@@ -209,7 +208,7 @@ def _pct(a, q):
     return float(np.percentile(a, q)) if len(a) else float("nan")
 
 
-def summarize(pos_by_id, states_by_frame, team_of, *, lo: int, hi: int, joints_by_id=None,
+def summarize(pos_by_id, states_by_frame, team_of, *, teams, lo: int, hi: int, joints_by_id=None,
               step_m: float = STEP_M, hard_m: float = STEP_HARD_M) -> dict:
     """One JSON-able report: the rulers above on the whole timeline and on the live window lo..hi.
     Worst lists are short on purpose -- they name the ids to look at, the arrays stay with the caller."""
@@ -225,8 +224,8 @@ def summarize(pos_by_id, states_by_frame, team_of, *, lo: int, hi: int, joints_b
     jit_live = second_differences(live_pos)
     all_jl = np.concatenate(list(jit_live.values())) if jit_live else np.zeros(0)
     frames = sorted(int(f) for f in states_by_frame)
-    err_live, teams_live = census_error(states_by_frame, team_of, lo, hi)
-    err_full, teams_full = census_error(states_by_frame, team_of, frames[0], frames[-1]) if frames else (float("nan"), {})
+    err_live, teams_live = census_error(states_by_frame, team_of, lo, hi, teams=teams)
+    err_full, teams_full = census_error(states_by_frame, team_of, frames[0], frames[-1], teams=teams) if frames else (float("nan"), {})
     rep = {
         "window": [lo, hi],
         "ids_drawn": len(pos_by_id),

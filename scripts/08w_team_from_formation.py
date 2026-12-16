@@ -77,8 +77,8 @@ def plan(ground: dict, kit_share: dict, team_of: dict, los: dict, *, depth_m: fl
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--play-dir", required=True, type=Path)
-    ap.add_argument("--offence", default="KC", help="the team with the ball (its side of the LOS is the offence's)")
-    ap.add_argument("--defence", default="BAL")
+    ap.add_argument("--offence", required=True, help="the team with the ball (its side of the LOS is the offence's)")
+    ap.add_argument("--defence", required=True)
     ap.add_argument("--depth", type=float, default=0.5, help="metres on the offence's side of the LOS (no defender may stand there before the snap)")
     ap.add_argument("--min-frames", type=int, default=15)
     ap.add_argument("--weak", type=float, default=0.3, help="a positive share within this of 0.5 is a weak vote")

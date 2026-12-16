@@ -90,6 +90,22 @@ the script. The NFL+ licence is for personal viewing.
 - [ ] Copy `local.example.yaml` to `local.yaml` and set `python_nflgsplat` and
   `python_smplx` to that environment's `python.exe` (both the same while
   trying one environment).
+- [ ] Write the play's game facts to
+  `data/all22/bal_at_kc_2024_wk1/play_001/meta.yaml`
+  ([0030](../Decisions/0030-one-source-for-game-facts.md)):
+
+  ```yaml
+  season: 2024
+  week: 1
+  home_team: "KC"
+  away_team: "BAL"
+  coloured_kit: "KC"
+  fps: 59.94
+  ```
+
+  Check it with `python -m nfl_gsplat.utils.meta data/all22/bal_at_kc_2024_wk1/play_001`.
+  Remote runs send these as the play file's `RED`, `WHITE` and `WEEK` options
+  instead.
 
 ## Then
 
@@ -97,10 +113,11 @@ the script. The NFL+ licence is for personal viewing.
 bash scripts/pipeline_play.sh data/all22/bal_at_kc_2024_wk1/play_001 001_Sideline_KC_2-20_BLT_24.mp4 002_Endzone_KC_2-20_BLT_24.mp4 24 --from-paint
 ```
 
-`--from-paint` is needed on a fresh play-dir. Without it the export stage
-looks for a reconstruction in the diagnostics folder. The play's other
-choices default to play 1's (`RED=KC`, `WHITE=BAL`). Compare the result
-with v122 in [STATE.md](../STATE.md).
+`--from-paint` is needed on a fresh play-dir: without it the export stage
+stops, unless `RECON` names a reconstruction made for this play. The teams and
+the week come from `meta.yaml` (or `RED`, `WHITE` and `WEEK`); the pipeline
+stops when any is missing. Compare the result with v122 in
+[STATE.md](../STATE.md).
 
 ## Related
 

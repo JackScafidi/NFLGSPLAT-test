@@ -67,7 +67,7 @@ def main() -> None:
                          "the home team's primary colour is the home team and "
                          "the other is the away team (white on the road), "
                          "instead of the roster-overlap vote")
-    ap.add_argument("--teams", default="KC,BAL",
+    ap.add_argument("--teams", required=True,
                     help="the game's two team codes; the colour split is "
                          "mapped onto them by which roster explains its numbers")
     ap.add_argument("--saturated", default=None,
@@ -205,7 +205,9 @@ def main() -> None:
 
         primary = {"KC": (0.89, 0.09, 0.22), "BAL": (0.14, 0.13, 0.44),
                    "SEA": (0.11, 0.22, 0.34), "ARI": (0.62, 0.11, 0.22)}
-        home_rgb = np.asarray(primary.get(args.home, (0.5, 0.5, 0.5)))
+        if args.home not in primary:
+            raise SetupError(f"--home {args.home}: no primary colour for it; add {args.home} to the `primary` dict in scripts/08c_identity_all22.py")
+        home_rgb = np.asarray(primary[args.home])
         cluster_rgb = {}
         caps = {cam: cv2.VideoCapture(str(play / f"{cam}.mp4")) for cam in ("sideline", "endzone")}
         for lab in labels:

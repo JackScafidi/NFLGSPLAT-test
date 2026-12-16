@@ -12,6 +12,7 @@ Schema::
     week: 1
     home_team: ATL
     away_team: "NO"      # quote abbreviations: bare NO/ON/NA parse as booleans
+    coloured_kit: ATL    # optional; team wearing the coloured kit (other wears white)
     fps: 30.0
     gsis_play_id: 36     # optional; nflverse participation alignment only
     endzone_prior:        # optional; required for --mode identity-endzone
@@ -26,6 +27,9 @@ Schema::
 """
 from __future__ import annotations
 
+import argparse
+import shlex
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -54,10 +58,36 @@ class PlayMeta:
     calib_hints: dict[str, CalibHint] = field(default_factory=dict)
     endzone_prior: dict | None = None
     endzone_anchor: dict | None = None
+    coloured_kit: str | None = None
+
+    @property
+    def teams(self) -> tuple[str, str]:
+        return (self.home_team, self.away_team)
 
     @property
     def game_teams(self) -> tuple[str, str]:
-        return (self.home_team, self.away_team)
+        return self.teams
+
+    @property
+    def white_kit(self) -> str:
+        """Team code wearing the white kit."""
+        if self.coloured_kit is None:
+            raise SetupError(
+                "coloured_kit is not set; set coloured_kit: in the play's meta.yaml "
+                f"({self.home_team!r} or {self.away_team!r})."
+            )
+        if self.coloured_kit == self.home_team:
+            return self.away_team
+        if self.coloured_kit == self.away_team:
+            return self.home_team
+        raise SetupError(
+            f"coloured_kit {self.coloured_kit!r} must be {self.home_team!r} or {self.away_team!r}."
+        )
+
+    def kit_team(self, coloured: bool) -> str:
+        """Team code wearing the coloured (True) or white (False) kit."""
+        white = self.white_kit
+        return str(self.coloured_kit) if coloured else white
 
 
 def load_meta(path) -> PlayMeta:
@@ -81,6 +111,22 @@ def load_meta(path) -> PlayMeta:
             raise SetupError(
                 f"{path}: meta.{key} parsed as a boolean — quote the abbreviation "
                 f'(e.g. {key}: "NO") so YAML keeps it a string.'
+            )
+    home_team = str(raw["home_team"])
+    away_team = str(raw["away_team"])
+    raw_ck = raw.get("coloured_kit")
+    coloured_kit: str | None = None
+    if raw_ck is not None:
+        if isinstance(raw_ck, bool):
+            raise SetupError(
+                f"{path}: meta.coloured_kit parsed as a boolean — quote the abbreviation "
+                '(e.g. coloured_kit: "NO") so YAML keeps it a string.'
+            )
+        coloured_kit = str(raw_ck)
+        if coloured_kit not in (home_team, away_team):
+            raise SetupError(
+                f"{path}: meta.coloured_kit must be {home_team!r} or {away_team!r}, "
+                f"got {coloured_kit!r}."
             )
     gsis = raw.get("gsis_play_id")
     hints: dict[str, CalibHint] = {}
@@ -150,11 +196,66 @@ def load_meta(path) -> PlayMeta:
     return PlayMeta(
         season=str(raw["season"]),
         week=int(raw["week"]),
-        home_team=str(raw["home_team"]),
-        away_team=str(raw["away_team"]),
+        home_team=home_team,
+        away_team=away_team,
         fps=float(raw.get("fps", 30.0)),
         gsis_play_id=str(gsis) if gsis is not None else None,
         calib_hints=hints,
         endzone_prior=endzone_prior,
         endzone_anchor=endzone_anchor,
+        coloured_kit=coloured_kit,
     )
+
+
+def load_play_meta(play_dir: Path | str) -> PlayMeta:
+    """Load and validate ``meta.yaml`` inside a play folder."""
+    return load_meta(Path(play_dir) / "meta.yaml")
+
+
+def shell_exports(meta: PlayMeta) -> list[str]:
+    """``export`` lines for bash."""
+    pairs = [
+        ("NFLG_SEASON", meta.season),
+        ("NFLG_WEEK", meta.week),
+        ("NFLG_HOME", meta.home_team),
+        ("NFLG_AWAY", meta.away_team),
+        ("NFLG_FPS", meta.fps),
+    ]
+    if meta.coloured_kit is not None:
+        pairs.extend([
+            ("NFLG_COLOURED_KIT", meta.coloured_kit),
+            ("NFLG_WHITE_KIT", meta.white_kit),
+        ])
+    return [f"export {name}={shlex.quote(str(value))}" for name, value in pairs]
+
+
+def main(argv=None) -> None:
+    """Print play metadata for humans or as bash ``export`` lines."""
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("play_dir", help="play folder containing meta.yaml")
+    ap.add_argument("--shell", action="store_true", help="print play metadata as bash export lines")
+    args = ap.parse_args(argv)
+    try:
+        meta = load_play_meta(args.play_dir)
+    except SetupError as exc:
+        print(str(exc), file=sys.stderr)
+        raise SystemExit(1) from None
+    if args.shell:
+        print("\n".join(shell_exports(meta)))
+        return
+    rows = [
+        ("season", meta.season),
+        ("week", meta.week),
+        ("home_team", meta.home_team),
+        ("away_team", meta.away_team),
+        ("fps", meta.fps),
+        ("coloured_kit", meta.coloured_kit or "(not set)"),
+        ("white_kit", meta.white_kit if meta.coloured_kit is not None else "(not set)"),
+        ("gsis_play_id", meta.gsis_play_id or "(not set)"),
+    ]
+    for key, value in rows:
+        print(f"{key:<15}{value}")
+
+
+if __name__ == "__main__":
+    main()

@@ -57,10 +57,10 @@ def test_a_square_wave_reads_as_jitter():
 def test_census_counts_only_the_two_teams_and_is_blind_to_position():
     team = {1: "KC", 2: "KC", 3: "BAL", 4: None, 5: "REF"}
     frames = {f: [S(1, (0, 0)), S(2, (100, 100)), S(3, (0, 0)), S(4, (0, 0)), S(5, (0, 0))] for f in range(5)}
-    err, means = census_error(frames, team, 0, 4)
+    err, means = census_error(frames, team, 0, 4, teams=("KC", "BAL"))
     assert means == {"KC": 2.0, "BAL": 1.0} and err == (11 - 2) + (11 - 1)
     # a window with no frames is nan, not a crash
-    assert np.isnan(census_error(frames, team, 100, 200)[0])
+    assert np.isnan(census_error(frames, team, 100, 200, teams=("KC", "BAL"))[0])
 
 
 def test_joint_motion_is_zero_for_a_held_pose_and_reads_a_twitch():
@@ -78,7 +78,7 @@ def test_summarize_reports_the_live_window_separately():
     byf[150] = byf[150] + np.array([0.0, 5.0])           # one switch after the live window
     pos = {1: byf}
     frames = {f: [S(1, byf[f])] for f in byf}
-    rep = summarize(pos, frames, {1: "KC"}, lo=50, hi=100)
+    rep = summarize(pos, frames, {1: "KC"}, teams=("KC", "BAL"), lo=50, hi=100)
     assert rep["steps"]["full_over_hard"] == 2 and rep["steps"]["live_over_step"] == 0
     assert rep["steps"]["worst"][0]["frame"] in (149, 150)
     assert all(50 <= w["frame"] <= 100 for w in rep["steps"]["worst_live"]) and len(rep["steps"]["worst_live"]) == 24
@@ -97,7 +97,7 @@ def test_a_handover_is_a_step_drawn_from_different_cameras():
     same = {1: {f: ("sideline", "endzone") for f in range(40)}}
     assert handover_steps(steps, same) == []
     frames = {f: [type("S", (), {"pid": 1, "xy": byf[f], "views": views[1][f]})()] for f in byf}
-    rep = summarize({1: byf}, frames, {1: "KC"}, lo=0, hi=39)
+    rep = summarize({1: byf}, frames, {1: "KC"}, teams=("KC", "BAL"), lo=0, hi=39)
     assert rep["steps"]["live_handover"] == 1 and rep["steps"]["worst"][0]["handover"] is True
     assert rep["steps"]["worst"][0]["views"] == [["endzone"], ["sideline", "endzone"]]
 

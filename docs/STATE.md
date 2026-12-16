@@ -71,7 +71,11 @@ format, is built and merged (2026-12-02, with [0028](Decisions/0028-play-data-fo
 next is stage 2, before and after: keep the body at each step and write what each moved.
 
 First blocker: play 1's inputs aren't on this PC. They're being downloaded
-again; see [the checklist](Reference/play-1-inputs.md).
+again; see [the checklist](Reference/play-1-inputs.md), which now includes the
+play's `meta.yaml` ([0030](Decisions/0030-one-source-for-game-facts.md), proposed).
+The [review of 2026-12-15](Findings/pipeline-and-versions/2026-12-15-codebase-review-before-play-1-runs-here.md)
+lists what to watch on that run; until the stages move to the runner, re-run
+with `--fresh` whenever an early stage re-runs.
 
 ## Older open items
 

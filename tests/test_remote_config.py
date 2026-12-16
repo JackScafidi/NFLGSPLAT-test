@@ -40,7 +40,7 @@ def test_play_1_loads():
     assert (p.game, p.play, p.los_yards, p.from_paint) == ("bal_at_kc_2024_wk1", "play_001", 24, True)
     assert p.sideline == "001_Sideline_KC_2-20_BLT_24.mp4"
     assert p.endzone == "002_Endzone_KC_2-20_BLT_24.mp4"
-    assert p.options == {"RED": "KC", "WHITE": "BAL"}
+    assert p.options == {"RED": "KC", "WHITE": "BAL", "WEEK": "1"}
 
 
 def test_the_defaults_and_the_dict_form(tmp_path):

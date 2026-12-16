@@ -40,6 +40,7 @@ New note: copy [the template](../Templates/decision.md).
 | [0027](0027-play-data-choices.md) | Play data choices: unseen men, names, events, the ball and arms | accepted | 2026-11-30 |
 | [0028](0028-play-data-format-questions.md) | Play data format: what Measured means, the error number, gaze | accepted | 2026-12-02 |
 | [0029](0029-wiki-lookup.md) | A lookup in CLAUDE.md, and a shorter STATE.md | accepted | 2026-12-11 |
+| [0030](0030-one-source-for-game-facts.md) | One source for a play's game facts (`meta.yaml`), no team or week defaults | proposed | 2026-12-15 |
 
 Decisions 0005 to 0013 come from HANDOFF.md's "What has been measured and
 rejected" list (recorded 2026-11-24, evidence word for word). Many more

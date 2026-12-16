@@ -19,6 +19,7 @@ def scaffold_play(
     play: str,
     fps: float = 30.0,
     gsis_play_id: str | None = None,
+    coloured_kit: str | None = None,
     force: bool = False,
 ) -> PlayDir:
     """Create ``data/{season}/week_NN/{away}_at_{home}/{play}/`` + a meta.yaml stub.
@@ -27,6 +28,10 @@ def scaffold_play(
     False. Returns the resolved :class:`PlayDir`. The user drops the two clips
     into ``pd.dir`` afterward.
     """
+    if coloured_kit is not None and coloured_kit not in (home, away):
+        raise ValueError(
+            f"coloured_kit must be {home!r} or {away!r}, got {coloured_kit!r}."
+        )
     pd = PlayDir(season=str(season), week=int(week), matchup=f"{away}_at_{home}",
                  play_id=str(play), data_root=Path(data_root))
     pd.dir.mkdir(parents=True, exist_ok=True)
@@ -37,10 +42,12 @@ def scaffold_play(
     lines = [
         f"season: {season}",
         f"week: {int(week)}",
-        f"home_team: {home}",
+        f'home_team: "{home}"',
         f'away_team: "{away}"',
         f"fps: {fps}",
     ]
+    if coloured_kit is not None:
+        lines.append(f'coloured_kit: "{coloured_kit}"')
     if gsis_play_id is not None:
         lines.append(f"gsis_play_id: {gsis_play_id}")
     pd.meta_yaml.write_text("\n".join(lines) + "\n")
