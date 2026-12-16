@@ -31,6 +31,7 @@ import numpy as np
 
 from nfl_gsplat.utils.logging import get_logger
 from nfl_gsplat import settings
+from nfl_gsplat.identity.names import has_number, is_named
 
 _LOG = get_logger(__name__)
 BODY_RGB = (0.72, 0.62, 0.55)
@@ -358,7 +359,7 @@ def main() -> None:
         # number) no other id of the play claims (the OCR names several ids
         # after one player; those stay blank rather than wrong).
         named = {int(pid): p for pid, p in merged.items()
-                 if getattr(p, "player", None) and not str(p.player).startswith("P")
+                 if is_named(p)
                  and getattr(p, "team", None) in un.KITS
                  and team_of.get(int(pid), getattr(p, "team", None)) == getattr(p, "team", None)}
         claims = collections.Counter((p.team, p.jersey) for p in named.values())
@@ -586,8 +587,8 @@ def main() -> None:
                "parents": [int(v) for v in SMPLX_BODY_PARENTS[:22]],
                "teams": {str(k): v for k, v in export_ids.items()},
                "names": {str(k): (f"{int(getattr(merged[k], 'jersey', 0))} {merged[k].player}".strip()
-                                   if int(getattr(merged[k], 'jersey', 0) or 0) > 0 else str(merged[k].player))
-                         for k in export_ids if k in merged and not str(getattr(merged[k], 'player', '')).startswith('P')},
+                                   if has_number(merged[k]) else str(merged[k].player))
+                         for k in export_ids if k in merged and is_named(merged[k])},
                "los": los, "bodies": {str(k): v for k, v in export.items()}, "ball": {str(k): v for k, v in ball_out.items()}}
         # where each man LOOKS by the face keypoints (pose.head_yaw: the nose between the ears in a broadcast camera),
         # raw material for the first-person view -- the fitted shoulders are the torso, and the film showed the

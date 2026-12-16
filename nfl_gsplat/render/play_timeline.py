@@ -87,6 +87,8 @@ def _named(play_dir) -> dict:
     """pid -> True when identity_resolved.pkl gives the id a jersey number or a role."""
     import pickle
 
+    from nfl_gsplat.identity.names import has_number
+
     f = Path(play_dir) / "identity_resolved.pkl"
     if not f.exists():
         return {}
@@ -95,7 +97,7 @@ def _named(play_dir) -> dict:
     roles = blob.get("roles", {}) or {}
     out = {}
     for pid, m in merged.items():
-        out[int(pid)] = bool(getattr(m, "jersey", 0)) or bool(roles.get(pid) or roles.get(int(pid)))
+        out[int(pid)] = has_number(m) or bool(roles.get(pid) or roles.get(int(pid)))
     return out
 
 
