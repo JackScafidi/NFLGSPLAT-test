@@ -186,6 +186,22 @@ def test_output_is_a_well_formed_track(tr_true):
     assert np.allclose(out.K[:, 0, 1], 0.0) and np.allclose(out.K[:, 2], [0, 0, 1])
 
 
+def test_a_tight_zoom_takes_a_finer_grid():
+    """A sideline camera at f = 20000 sees 3 points of the 4 m grid; it is not a broken camera."""
+    n = 60
+    Ks, Rs, _ = zip(*(cam_at(i, f0=20000.0) for i in range(n)))
+    tr = make_track(Ks, Rs, np.tile(CENTRE, (n, 1)))
+    X = sample_points(tr, np.arange(n), PathConfig())
+    assert len(np.unique(X.reshape(-1, 3), axis=0)) > 24          # distinct points, not repeats
+    nz = noisy(tr, rot_deg=0.0055, seed=4)                       # ~1.9 px, as 0.03 deg is at f = 3500
+    res = smooth_track(nz)
+    # 3.1 -> 2.2 px: 0.0055 deg of noise is within the motion prior's 0.005 deg/frame^2, so less comes off
+    assert np.median(ground_slide_px(res.track, tr)) < 0.8 * np.median(ground_slide_px(nz, tr))
+    sky = make_track(Ks, np.stack([look_at(CENTRE, CENTRE + [0, 50, 30])] * n), np.tile(CENTRE, (n, 1)))
+    with pytest.raises(CalibrationError, match="broken"):
+        smooth_track(sky)
+
+
 def test_errors(tr_true):
     conf = np.zeros(T)
     conf[7] = 1.0

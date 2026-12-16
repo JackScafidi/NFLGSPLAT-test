@@ -82,35 +82,48 @@ def _centres(track) -> np.ndarray:
     return -np.einsum("nji,nj->ni", np.asarray(track.R, float), np.asarray(track.t, float))
 
 
+def _field_grid(cfg: PathConfig, pitch: float) -> np.ndarray:
+    gx = np.arange(-cfg.field_half[0], cfg.field_half[0] + 1e-9, pitch)
+    gy = np.arange(-cfg.field_half[1], cfg.field_half[1] + 1e-9, pitch)
+    G = np.stack(np.meshgrid(gx, gy, indexing="ij"), -1).reshape(-1, 2)
+    return np.concatenate([np.c_[G, np.full(len(G), h)] for h in cfg.heights])
+
+
 def sample_points(track, frames, cfg: PathConfig, rng_seed: int = 0) -> np.ndarray:
     """[len(frames), P, 3] world points each frame's measured camera sees inside its image.
 
     A fixed field grid at each height in ``cfg.heights``, kept where it projects inside the image
     with a 5 % margin and in front of the camera, then ``points_per_frame`` spread evenly over the
-    kept ones (sorted along the image diagonal so they span the view). A frame that sees fewer than
-    four points raises: it cannot carry a data term."""
+    kept ones (sorted along the image diagonal so they span the view). A frame zoomed in so far that
+    the ``grid_m`` grid gives it fewer than ``points_per_frame`` points takes a grid of half the pitch,
+    down to 1/16 of it (a 4 m grid left a sideline camera at f = 20000 with 3 points). A frame that
+    still sees fewer than four points raises: it cannot carry a data term."""
     K = np.asarray(track.K, float)
     R = np.asarray(track.R, float)
     C = _centres(track)
-    gx = np.arange(-cfg.field_half[0], cfg.field_half[0] + 1e-9, cfg.grid_m)
-    gy = np.arange(-cfg.field_half[1], cfg.field_half[1] + 1e-9, cfg.grid_m)
-    G = np.stack(np.meshgrid(gx, gy, indexing="ij"), -1).reshape(-1, 2)
-    W = np.concatenate([np.c_[G, np.full(len(G), h)] for h in cfg.heights])
+    grids = {}
     P = cfg.points_per_frame
     out = np.empty((len(frames), P, 3))
     mw, mh = 0.05 * track.width, 0.05 * track.height
     for k, i in enumerate(frames):
         f, a = K[i, 0, 0], K[i, 1, 1] / K[i, 0, 0]
-        uv, z = project(W[None], R[i][None], C[i], np.array([f]), np.array([a]),
-                        np.array([K[i, 0, 2]]), np.array([K[i, 1, 2]]))
-        uv, z = uv[0], z[0]
-        ok = (z > 1.0) & (uv[:, 0] > mw) & (uv[:, 0] < track.width - mw) & (uv[:, 1] > mh) \
-            & (uv[:, 1] < track.height - mh)
-        idx = np.flatnonzero(ok)
+        for level in range(5):
+            if level not in grids:
+                grids[level] = _field_grid(cfg, cfg.grid_m / 2 ** level)
+            W = grids[level]
+            uv, z = project(W[None], R[i][None], C[i], np.array([f]), np.array([a]),
+                            np.array([K[i, 0, 2]]), np.array([K[i, 1, 2]]))
+            uv, z = uv[0], z[0]
+            ok = (z > 1.0) & (uv[:, 0] > mw) & (uv[:, 0] < track.width - mw) & (uv[:, 1] > mh) \
+                & (uv[:, 1] < track.height - mh)
+            idx = np.flatnonzero(ok)
+            if len(idx) >= P:
+                break
         if len(idx) < 4:
             raise CalibrationError(
-                f"frame {i}: the measured camera sees {len(idx)} field points inside the image; its "
-                "camera is broken there (set its conf to 0 or fix the solve) before smoothing")
+                f"frame {i}: the measured camera sees {len(idx)} field points inside the image even on a "
+                f"{cfg.grid_m / 16:g} m grid; its camera is broken there (set its conf to 0 or fix the solve) "
+                "before smoothing")
         order = idx[np.argsort(uv[idx, 0] + uv[idx, 1], kind="mergesort")]
         out[k] = W[order[np.linspace(0, len(order) - 1, P).round().astype(int)]]
     return out
