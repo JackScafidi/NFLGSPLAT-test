@@ -144,11 +144,14 @@ def main():
                  if team_of.get(int(s.pid)) == offence and 1.0 <= (float(s.xy[0]) - los["x"]) * sign <= 9.0]
         qb = min(cands)[1]
     c_last = path.get(snap - 1, path.get(start))
+    last = c_last                # the ball's latest known spot
     for f in range(snap, args.release):
         q = hands_xy(f, qb)
         if q is None:
             # the passer's id may change on the way back (play 1: 80 then 49): chain to the nearest offence body
-            got = nearest(tl.states.get(f, []), np.asarray(path[f - 1][:2]), team_of, offence)
+            if last is None:
+                continue
+            got = nearest(tl.states.get(f, []), np.asarray(last[:2]), team_of, offence)
             if got is None or got[0] > CHAIN_M:
                 continue
             qb = got[1]
@@ -158,11 +161,11 @@ def main():
         if f < snap + SNAP_FRAMES and c_last is not None:
             u = (f - snap + 1) / float(SNAP_FRAMES)
             x = c_last[0] + u * (q[0] - c_last[0]); y = c_last[1] + u * (q[1] - c_last[1]); z = CENTRE_HAND_Z + u * (CARRY_Z - CENTRE_HAND_Z)
-            path[f] = (float(x), float(y), float(z), "snap")
+            path[f] = last = (float(x), float(y), float(z), "snap")
             continue
         if f >= args.release - WINDUP_FRAMES:
             z = CARRY_Z + (HAND_RELEASE_Z - CARRY_Z) * (f - (args.release - WINDUP_FRAMES) + 1) / float(WINDUP_FRAMES)
-        path[f] = (float(q[0]), float(q[1]), float(z), "passer")
+        path[f] = last = (float(q[0]), float(q[1]), float(z), "passer")
     # 3. the flight: ballistic from the hand at the release to the hands at the catch
     p0 = hands_xy(args.release, qb, 0.4)
     receiver = args.receiver
