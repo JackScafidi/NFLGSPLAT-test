@@ -19,7 +19,8 @@ dependencies = [
     "typer>=0.12",
     "rich>=13.0",
     "opencv-python>=4.8",
-    "pandas>=2.0",
+    # Suite passes warning-free on 2.3.3 and 3.0.6; >=2.2 keeps the smplx env's 2.2.2, <4 until 4.x removals are checked.
+    "pandas>=2.2,<4",
     # <21: pyarrow 21+ is built against NumPy 2, so under numpy<2 above every
     # Parquet read and write fails. 20.0.0 is the version tested.
     "pyarrow>=14.0,<21",
