@@ -520,7 +520,7 @@ def player_rulers(track_a, track_b, keypoints, *, offset: int = 0, min_conf: flo
     fa = set(A.index.get_level_values(0))
     fb = set(B.index.get_level_values(0))
     out = {"frames": [], "miss_p50": [], "miss_p90": [], "ankle_z": [], "hip_z": []}
-    for f in range(0, min(len(track_a.conf), len(track_b.conf) - offset), stride):
+    for f in range(max(0, -offset), min(len(track_a.conf), len(track_b.conf) - offset), stride):
         if track_a.conf[f] <= 0 or track_b.conf[f + offset] <= 0 or f not in fa or (f + offset) not in fb:
             continue
         a = A.loc[f]

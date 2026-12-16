@@ -470,7 +470,7 @@ def _endzone_poses(P, poses, tracks, model):
     snap = play_snap(P)
     max_frame = (int(snap) - 1) if (tlm.ENDZONE_POSES_PRESNAP_ONLY and snap is not None) else None
     for fs, g, fc, tid in tlm.endzone_pose_keys(ez["frames"], gid, off, have, max_frame=max_frame):
-        if fc >= len(tr.conf) or tr.conf[fc] <= 0:
+        if not tr.in_range(fc) or tr.conf[fc] <= 0:
             continue
         r = ez["frames"][fc][tid] if tid in ez["frames"][fc] else ez["frames"][fc][str(tid)]
         intr, pose = tr.at(fc)

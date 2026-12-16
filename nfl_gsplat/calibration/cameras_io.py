@@ -3,7 +3,7 @@
 Calibration is per-frame (cameras pan/tilt/zoom during a play). A
 :class:`CameraTrack` holds per-frame K/R/t for one camera; ``cameras.npz`` packs
 all cameras of a play. ``.at(frame)`` returns the (CameraIntrinsics, CameraPose)
-for a given frame; ``.at(frame, strict=True)`` refuses one outside the track, and
+for a given frame and refuses one outside the track (skip those with ``.in_range``);
 ``.at_clamped(frame)`` is the old clamp, by name. Produced by scripts/02_autocalibrate.py (or the manual 02b fallback); consumed by every 3D stage.
 """
 from __future__ import annotations
@@ -42,13 +42,14 @@ class CameraTrack:
             i = int(frame)
         return 0 <= i < self.num_frames
 
-    def at(self, frame: int, *, strict: bool = False) -> tuple[CameraIntrinsics, CameraPose]:
+    def at(self, frame: int, *, strict: bool = True) -> tuple[CameraIntrinsics, CameraPose]:
         """The camera at ``frame``.
 
-        ``strict=True`` raises CalibrationError for a frame outside the track (or not a whole
-        number) instead of returning the edge frame's camera: the endzone clip runs ~15 frames off
-        the sideline's, so a lookup one offset off still gets a plausible, wrong camera when
-        clamped. ``strict=False`` keeps the old clamp; :meth:`at_clamped` says so by name."""
+        Raises CalibrationError for a frame outside the track (or not a whole number) instead of
+        returning the edge frame's camera: the endzone clip runs ~15 frames off the sideline's, so
+        a lookup one offset off still gets a plausible, wrong camera when clamped. Callers skip such
+        frames with :meth:`in_range`. ``strict=False`` is the old clamp; :meth:`at_clamped` says so
+        by name and is what a caller that really wants the edge camera should use."""
         if strict:
             if not self.in_range(frame):
                 raise CalibrationError(

@@ -30,9 +30,11 @@ from tests.fixtures.generate import (
 def _cam_map() -> dict[str, CameraTrack]:
     intr_s, pose_s = _sideline_camera()
     intr_e, pose_e = _endzone_camera()
+    # a static camera on every frame the fixtures use: CameraTrack.at refuses a frame past
+    # the track, where a 1-frame track used to lend frame 0's camera to every frame
     return {
-        "sideline": constant_track(intr_s, pose_s, 1),
-        "endzone":  constant_track(intr_e, pose_e, 1),
+        "sideline": constant_track(intr_s, pose_s, 64),
+        "endzone":  constant_track(intr_e, pose_e, 64),
     }
 
 

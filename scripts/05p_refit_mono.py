@@ -340,7 +340,7 @@ def two_view_pass(args, P, tracks, df, ground, blob):
         for f in sorted(f for (f, p) in ka if p == pid):
             if f % args.stride or (f + offset, pid) not in kb or pid not in ground.get(f, {}):
                 continue
-            if f >= len(tr_a.conf) or tr_a.conf[f] <= 0 or f + offset >= len(tr_b.conf) or tr_b.conf[f + offset] <= 0:
+            if not (tr_a.in_range(f) and tr_b.in_range(f + offset)) or tr_a.conf[f] <= 0 or tr_b.conf[f + offset] <= 0:
                 continue
             ga, gb = ka[(f, pid)], kb[(f + offset, pid)]
             if ga is None or gb is None:
