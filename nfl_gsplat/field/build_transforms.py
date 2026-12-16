@@ -118,8 +118,9 @@ def build_transforms_json(
             raise SetupError(f"build_transforms: a track has a radial lens, which nerfstudio reads only "
                              f"for camera_model OPENCV, not {camera_model!r}.")
         # Per-frame intrinsics and distortion, or nerfstudio applies the top-level ones to every frame.
+        # pop, not del: the pinhole path's top-level intrinsics are going away on main too (PR #85).
         for key in ("fl_x", "fl_y", "cx", "cy", "k1", "k2", "p1", "p2"):
-            del out[key]
+            out.pop(key, None)
 
     # Seed point cloud. splatfacto has no COLMAP output to initialise from --
     # both feeds are tripods, so there are only two camera centres in the whole
