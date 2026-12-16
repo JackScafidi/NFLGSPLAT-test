@@ -2,8 +2,8 @@
 
 WHY NOT twins.merge_map. 08o's merge works in the tracker-id space and rewrites every row's global id
 from its track id; since the pairing stages (08s/08t/08u) the two differ on a fifth of play 1's rows,
-so that path would silently relabel unrelated men. This folds in the GLOBAL id space and leaves
-``track_id`` untouched -- 08v carries the pose caches across by joining the before/after tables on
+so that path would relabel unrelated men (``twins.apply_merge`` refuses such a table). This folds in
+the GLOBAL id space and leaves ``track_id`` untouched -- 08v carries the pose caches across by joining the before/after tables on
 (cam, frame, track_id).
 """
 from __future__ import annotations
