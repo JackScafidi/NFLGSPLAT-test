@@ -38,7 +38,8 @@ case "$1" in -m|-c) exec "{python}" "$@";; esac
 script="$(basename "$1")"; shift
 echo "$script $*" >> "$STUB_LOG"
 if [ -n "${{STUB_FAIL:-}}" ] && [ "$script" = "$STUB_FAIL" ]; then
-  echo "Traceback (most recent call last): stub failure"; exit 1
+  echo "Traceback (most recent call last): stub failure"
+  echo "ValueError: the line the console filter drops" >&2; exit 1
 fi
 P=""; prev=""
 for a in "$@"; do [ "$prev" = "--play-dir" ] && P="$a"; prev="$a"; done
@@ -47,6 +48,7 @@ case "$script" in
   08x_play_end.py) echo '{{"snap": 10, "end": 90, "tail": 15}}' > "$P/play_end.json";;
   08r_pair_by_rays.py) echo '{{"rejected": null}}' > "$P/pair_proposal.json";;
 esac
+echo "UserWarning: stub warning from $script" >&2
 echo "{ok}"
 """
 
@@ -205,3 +207,24 @@ def test_the_stage_list_names_every_marked_stage():
     marked = re.findall(r"^\s*mark (\w+)$", src, flags=re.M)
     listed = re.search(r"STAGES=\(([^)]*)\)", src).group(1).split()
     assert marked == listed
+
+
+def test_each_stage_keeps_its_whole_output(rig):
+    """The console filters (grep -v Warning, grep -E keywords, tail -1) threw the
+    rest away: a stage that failed left only its last filtered line."""
+    run, _, _, play = rig
+    proc, _ = run()
+    assert "UserWarning" not in proc.stdout
+    identity = (play / "logs" / "identity.log").read_text(encoding="utf-8")
+    assert identity.count("UserWarning: stub warning from 08c_identity_all22.py") == 2
+    assert "UserWarning: stub warning from 08i_pair_by_appearance.py" in identity
+    assert "07l_measure" in (play / "logs" / "measure.log").read_text(encoding="utf-8")
+
+
+def test_a_failure_points_at_the_stage_log_and_it_holds_the_traceback(rig):
+    run, _, _, play = rig
+    proc, _ = run(fail="05m_keypoints_2d.py")
+    assert proc.returncode == 1
+    log = play / "logs" / "keypoints.log"
+    assert f"the stage's whole output: {log}" in proc.stdout
+    assert "ValueError: the line the console filter drops" in log.read_text(encoding="utf-8")

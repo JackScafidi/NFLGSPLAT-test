@@ -97,7 +97,9 @@ render    scripts/05d_render_play.py          preview, world mode: bodies at the
 `bash scripts/pipeline_play.sh <play-dir> <side.mp4> <end.mp4> <los-yards> [--fresh] [--from-paint]`
 runs all of it, resumable: each stage leaves `.done_<stage>`, and a stage that runs
 again (its marker deleted, or older than an earlier stage's) clears the markers of
-every stage after it, so they run again too. Two environments: `C:\venvs\nflgsplat` (py3.14,
+every stage after it, so they run again too. A stage's whole output, warnings and
+tracebacks included, is appended to `<play-dir>/logs/<stage>.log`; the console shows
+the filtered lines. Two environments: `C:\venvs\nflgsplat` (py3.14,
 numpy 2; calibration, tracking, identity) and `C:\venvs\smplx312` (py3.12,
 numpy 1; pose, fuse, refit, render). **Pickles written under numpy 2 do not load
 under numpy 1** — the pose caches (`poses_*.json` are pickles) must be written
