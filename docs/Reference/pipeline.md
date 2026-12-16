@@ -50,9 +50,15 @@ refit_mono scripts/05p_refit_mono.py         one-view bodies (no fused record) r
                                               2-D keypoints, feet on the turf (pose.fit_mono2d); merged
                                               into poses_refit.json, the 05f cache kept as _fused.json
 field     scripts/05l_field_from_footage.py   every 4th calibrated frame of each camera warped onto
-                                              the ground plane, person boxes masked, per-texel median
-                                              (players move out), procedural field colour-matched
-                                              where the cameras never looked -> <play>/field_texture.npz
+                                              the ground plane, person boxes and a shadow footprint
+                                              round each foot (1.5 m disc + lobes measured from the
+                                              play) masked, per-texel shortest half (players and
+                                              shadows move out), holes where someone stood all play
+                                              filled from the turf around them with the paint redrawn,
+                                              procedural field colour-matched where the cameras never
+                                              looked -> <play>/field_texture.npz (prints the shadow
+                                              azimuths for the key light; --gain-compensate evens the
+                                              two cameras, --prefilter anti-aliases near the camera)
                                               and a PNG in diag: LOOK -- the footage's goal line,
                                               numerals and end zone must sit on the drawn ones (this
                                               caught play 2's 80-yard frame error)
