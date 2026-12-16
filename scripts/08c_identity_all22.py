@@ -16,6 +16,11 @@ PlayerIdentity per global id carrying jersey, name, team, height and weight
 from the roster, tracks {sideline: id, endzone: id}. Players the roster could
 not name keep a generic body (05d falls back), so nothing is invented.
 
+--from-cache names the ids tracks.parquet holds NOW. The OCR read per camera
+track is carried row by row from tracks_identity.parquet on (cam, frame,
+track_id) and the identities are keyed by global_player_id, because the
+relabel stages (08s) move rows between global ids without touching track_id.
+
 Measured elsewhere (07g): this OCR reads the right number for ~75% of tracks
 on the helmet set. Whatever it gets here is reported, not assumed.
 """
@@ -32,6 +37,39 @@ from nfl_gsplat.errors import SetupError
 
 from nfl_gsplat.identity.merge_cameras import PlayerIdentity
 from nfl_gsplat import settings
+
+
+ROW_KEY = ["cam", "frame", "track_id"]
+OCR_COLUMNS = ("jersey_number_ocr", "jersey_votes_win", "jersey_votes_total", "player_uid")
+
+
+def join_cached_ocr(tracks: pd.DataFrame, cache: pd.DataFrame) -> pd.DataFrame:
+    """tracks.parquet's rows (its ids as they are now) with the cached OCR columns of
+    tracks_identity.parquet joined on (cam, frame, track_id). 08s relabels ``global_player_id`` and
+    leaves ``track_id``, so that key is the one both tables still share after it."""
+    if "global_player_id" not in tracks:
+        raise SetupError("tracks.parquet has no global_player_id column; re-export it (scripts/08b)")
+    for name, t in (("tracks.parquet", tracks), ("tracks_identity.parquet", cache)):
+        missing = [c for c in ROW_KEY if c not in t]
+        if missing:
+            raise SetupError(f"{name} has no {missing} column; re-run 08c without --from-cache")
+    if "jersey_number_ocr" not in cache:
+        raise SetupError("tracks_identity.parquet carries no OCR (jersey_number_ocr); "
+                         "re-run 08c without --from-cache")
+    cols = [c for c in OCR_COLUMNS if c in cache]
+    src = cache[ROW_KEY + cols]
+    dup = src.duplicated(ROW_KEY)
+    if dup.any():
+        raise SetupError(f"tracks_identity.parquet holds {int(dup.sum())} repeated (cam, frame, track_id) rows, "
+                         "so its OCR cannot be carried to tracks.parquet; re-run 08c without --from-cache")
+    cur = tracks[tracks["track_id"] >= 0].drop(columns=[c for c in cols if c in tracks]).reset_index(drop=True)
+    out = cur.merge(src, on=ROW_KEY, how="left", indicator=True)
+    lost = out["_merge"] != "both"
+    if lost.any():
+        raise SetupError(f"{int(lost.sum())} rows of tracks.parquet have no row in tracks_identity.parquet on "
+                         "(cam, frame, track_id), so no cached OCR to name them by; re-run 08c without "
+                         "--from-cache to read them")
+    return out.drop(columns="_merge")
 
 
 def crop_provider(videos):
@@ -77,7 +115,8 @@ def main() -> None:
     ap.add_argument("--kicking-play", action="store_true",
                     help="a kickoff, punt or field goal: kickers, punters and long snappers may be named")
     ap.add_argument("--from-cache", action="store_true",
-                    help="reuse tracks_identity.parquet instead of re-running OCR")
+                    help="reuse the OCR in tracks_identity.parquet instead of re-running it, on the "
+                         "rows and global ids tracks.parquet holds now")
     ap.add_argument("--cpu", action="store_true")
     ap.add_argument("--facing-min", type=float, default=0.0,
                     help="drop crops whose posed body is side-on to the lens (identity."
@@ -92,13 +131,18 @@ def main() -> None:
     play = args.play_dir
     from nfl_gsplat.identity.torso_colours import team_votes
     videos = {cam: play / f"{cam}.mp4" for cam in ("sideline", "endzone")}
+    # The OCR pass reads per camera track; --from-cache names the global ids
+    # tracks.parquet holds now, which 08s (and 08u, 08t) move rows between.
+    id_col = "track_id"
     if args.from_cache and (play / "tracks_identity.parquet").exists():
-        df = pd.read_parquet(play / "tracks_identity.parquet")
-        print(f"{len(df)} detections from cache, {df['track_id'].nunique()} global ids")
+        df = join_cached_ocr(pd.read_parquet(play / "tracks.parquet"),
+                             pd.read_parquet(play / "tracks_identity.parquet"))
+        id_col = "global_player_id"
+        print(f"{len(df)} detections from cache, {df[id_col].nunique()} global ids")
         # The OCR is cached; the kit split is cheap (one pass over the videos)
         # and is recomputed so the cache carries rule D too.
         votes, centres = team_votes(df, videos)
-        before = df["team"].copy()
+        before = df["team"].copy() if "team" in df else pd.Series(None, index=df.index, dtype=object)
         df["team"] = [votes.get((str(c), int(t))) for c, t in zip(df["cam"], df["track_id"])]
         df["team"] = df["team"].map(lambda v: None if v is None else f"T{int(v)}")
         print("kit split by saturation votes: " + ", ".join(
@@ -135,7 +179,7 @@ def main() -> None:
         df = assign_identity_columns(df, crop_provider(videos), season=args.season,
                                      team_by_key=votes)
         df.to_parquet(play / "tracks_identity.parquet", index=False)
-    read = df.groupby("track_id")["jersey_number_ocr"].agg(
+    read = df.groupby(id_col)["jersey_number_ocr"].agg(
         lambda s: int(s[s >= 0].mode().iloc[0]) if (s >= 0).any() else -1)
     print(f"OCR: {(read >= 0).sum()} of {len(read)} global ids got a number")
 
@@ -167,7 +211,7 @@ def main() -> None:
     # Which real team is each colour team? The one whose roster explains more
     # of the numbers read on that colour. Same number can exist on both
     # rosters, so it is a vote, not a lookup.
-    team_of = df.groupby("track_id")["team"].agg(
+    team_of = df.groupby(id_col)["team"].agg(
         lambda s: s.dropna().mode().iloc[0] if s.notna().any() else "?")
     labels = sorted(set(team_of) - {"?"})
     mapping = {}
@@ -247,7 +291,7 @@ def main() -> None:
     merged = {}
     overruled = []
     specialists = []
-    for gid in sorted(df["track_id"].unique()):
+    for gid in sorted(df[id_col].unique()):
         gid = int(gid)
         jersey = int(read.get(gid, -1))
         # The number decides the team where it can: a number on exactly one
@@ -287,20 +331,22 @@ def main() -> None:
     from nfl_gsplat.identity.exclusive import exclusive_names
 
     spans = {int(g): (int(r["min"]), int(r["max"]))
-             for g, r in df.groupby("track_id")["frame"].agg(["min", "max"]).iterrows()}
+             for g, r in df.groupby(id_col)["frame"].agg(["min", "max"]).iterrows()}
     if "jersey_votes_win" in df:
-        evidence = df.groupby("track_id")["jersey_votes_win"].max().to_dict()
+        evidence = df.groupby(id_col)["jersey_votes_win"].max().to_dict()
     elif (play / "jersey_votes.json").exists():
         import json
 
         jv = json.load(open(play / "jersey_votes.json"))
-        evidence = {}
-        for k, counts in jv.items():
-            gid = int(k.rsplit(",", 1)[1])
-            evidence[gid] = evidence.get(gid, 0) + max(counts.values(), default=0)
+        # keyed "cam,track_id": each camera's strongest track under an id, summed over the cameras
+        win = {(k.rsplit(",", 1)[0], int(k.rsplit(",", 1)[1])): max(counts.values(), default=0)
+               for k, counts in jv.items()}
+        held = df[["cam", "track_id", id_col]].drop_duplicates()
+        held = held.assign(w=[win.get((str(c), int(t)), 0) for c, t in zip(held["cam"], held["track_id"])])
+        evidence = {int(g): int(v) for g, v in held.groupby([id_col, "cam"])["w"].max().groupby(level=0).sum().items()}
         print(f"jersey vote evidence from jersey_votes.json ({len(evidence)} ids)")
     else:
-        evidence = df[df["jersey_number_ocr"] >= 0].groupby("track_id")["frame"].nunique().to_dict()
+        evidence = df[df["jersey_number_ocr"] >= 0].groupby(id_col)["frame"].nunique().to_dict()
         print("jersey vote counts not in the cache: exclusivity falls back to frames read (re-run the OCR to keep votes)")
     merged, demoted = exclusive_names(merged, spans, evidence)
     if demoted:
