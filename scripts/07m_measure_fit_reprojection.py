@@ -16,6 +16,8 @@ from pathlib import Path
 
 import numpy as np
 
+from nfl_gsplat import settings
+
 LOWER = [1, 2, 4, 5, 7, 8]
 UPPER = [16, 17, 18, 19, 20, 21]
 
@@ -43,7 +45,7 @@ def main():
     ap.add_argument("--hi", type=int, required=True)
     ap.add_argument("--cam", default="sideline")
     ap.add_argument("--min-conf", type=float, default=0.3)
-    ap.add_argument("--body-models", type=Path, default=Path("data/body_models"))
+    ap.add_argument("--body-models", type=Path, default=settings.get().body_models)
     ap.add_argument("caches", type=Path, nargs="*")
     args = ap.parse_args()
     import pandas as pd
