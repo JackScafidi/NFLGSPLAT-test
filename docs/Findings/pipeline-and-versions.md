@@ -35,4 +35,4 @@ where. Word counts are of the original text.
 | 2026-09-25 | [v117b to v122 and the deadline deliverables](pipeline-and-versions/2026-09-25-v117b-to-v122-and-the-deadline-deliverables.md) | 1067 |
 | 2026-12-15 | [Codebase review before play 1 runs here](pipeline-and-versions/2026-12-15-codebase-review-before-play-1-runs-here.md) | 1027 |
 | 2026-12-16 | [Wider review: what was fixed, and what is still open](pipeline-and-versions/2026-12-16-wider-review-and-fixes.md) | 703 |
-| 2026-12-16 | [Second look at the swarm PR review: what to accept and reject](pipeline-and-versions/2026-12-16-second-look-at-the-swarm-pr-review.md) | 582 |
+| 2026-12-16 | [Second look at the swarm PR review: what to accept and reject](pipeline-and-versions/2026-12-16-second-look-at-the-swarm-pr-review.md) | 687 |

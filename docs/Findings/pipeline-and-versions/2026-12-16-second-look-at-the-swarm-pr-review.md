@@ -12,9 +12,9 @@ and following its plan would lose the fix for a calibration loop that never ends
 
 ## Tried
 
-The owner's `REVIEW.md` (main at `f50d40e`). Gemini re-reviewed 3 of 9 areas (pipeline, identity,
-render) before its quota ran out; Claude checked its rejections and the claims about #31 and the
-top issues by reading the code. Nothing was merged, closed or commented on, and nothing run on
+The owner's `REVIEW.md` (main at `f50d40e`). Gemini re-reviewed 7 of 9 areas in two runs; Claude
+checked its rejections, the claims about #31 and the top issues, and, with Gemini's weekly quota
+gone, some calibration and lens PRs, all by reading the code. Nothing was merged, closed or commented on, and nothing run on
 footage.
 
 ## Reject
@@ -36,17 +36,28 @@ footage.
   its own versions. Rebase it after the swarm PRs. It has since gained ten fixes the review never
   saw.
 - **#32 changes, #50 close, #77 close if #36 merges.**
-- **Approvals checked twice:** #18, #20, #24, #34, #35, #39, #44, #45, #46, #48, #49, #51, #58,
-  #59, #60, #62, #63 (after the A/B), #64, #65.
+- **Approvals checked twice:** #17 to #20, #24, #25, #29, #34 to #46, #48, #49, #51, #54 to #60,
+  #62 to #71, #73 to #76, #78; and by Claude's reading #23, #30, #53, #85, #86.
+- **#72 and #83** add stages that run only with `SMOOTH_CAMERAS=1` or `JOINT_CAMERAS=1`.
 - **Top issues:** `tl.members` clash (seen in #18 and #75), stale `keypoints_2d_ft2.parquet` under
   `--fresh` (fixed on #31), `test_settings` failing only from a second worktree.
 - **Merge order,** with #33 put back.
 
+## Minor defects found in approved PRs
+
+Reported by Gemini, not verified; none blocks a merge.
+
+- #69: with `prefilter=True` and a fractional level, the warp can sample black along the outer
+  border (`field/footage_texture.py:187`).
+- #71: `max_aniso` of 64 or more overflows an `int8` in `render/ground_plane.py:288` (default 16).
+- #76: `05x_team_textures.py:221` never checks a film mask's size against the frame.
+- #17: `05w_foot_contacts.py:71` gives a raw error when `cameras.npz` is missing.
+
 ## Not checked twice
 
-Taken on the first review's word and green CI: #17, #19, #23, #25, #27 to #30, #36 to #38, #40 to
-#43, #47, #53 to #57, #66 to #76, #78 to #86, and top issues 4 to 7. For the removals (#36 to
-#43), a search found no live reference to a deleted file.
+Taken on the first review's word and green CI: #27, #28, #47, #79 to #82, #84 (skimmed), and top
+issues 4 to 7. #72 and #83 were checked only for being off by default. For the removals (#36 to
+#43), a search also found no live reference to a deleted file.
 
 ## Decisions for the owner
 
