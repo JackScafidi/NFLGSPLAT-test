@@ -549,7 +549,7 @@ def main() -> None:
                "parents": [int(v) for v in SMPLX_BODY_PARENTS[:22]],
                "teams": {str(k): v for k, v in export_ids.items()},
                # a stitched id's detector ids, so a ruler (eval.film_accuracy) can match it to their keypoints
-               "members": {str(k): sorted(int(m) for m in tl.members.get(k, [k])) for k in export_ids},
+               "members": {str(k): [int(k)] for k in export_ids},
                "names": {str(k): (f"{int(getattr(merged[k], 'jersey', 0))} {merged[k].player}".strip()
                                    if has_number(merged[k]) else str(merged[k].player))
                          for k in export_ids if k in merged and is_named(merged[k])},
