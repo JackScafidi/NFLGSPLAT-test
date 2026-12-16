@@ -70,9 +70,28 @@ def play_start_frame(play_dir):
     return int(d["start"]) if d.get("start") is not None else None
 
 
-def main() -> None:
+def broadcast_camera(track, f: int, offset: int, width: int, height: int):
+    """``(K, R, t, g)`` of a broadcast camera for timeline frame ``f``: its own clip's frame ``g = f + offset``
+    (the endzone clip runs clip_offset.json frames off the sideline's, which the timeline is on), or the last
+    solved frame before it, with ``K`` scaled to ``width`` x ``height``. Raises when no solved frame is at or
+    before ``f + offset`` rather than drawing the bodies through a camera from another instant."""
+    g = min(int(f) + int(offset), len(track.conf) - 1)
+    while g >= 0 and track.conf[g] <= 0:
+        g -= 1
+    if g < 0:
+        raise ValueError(f"no solved camera frame at or before {int(f) + int(offset)} (timeline {f}, offset {offset})")
+    K = np.asarray(track.K[g], float).copy()
+    K[0, :] *= width / float(track.width)
+    K[1, :] *= height / float(track.height)
+    return K, np.asarray(track.R[g], float), np.asarray(track.t[g], float), g
+
+
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--profile", default=None,
+                    help="a named look from configs/render_profiles.yaml (render.profiles); flags given here win")
+    ap.add_argument("--profiles-file", type=Path, default=None, help="another profiles YAML")
     ap.add_argument("--play-dir", required=True, type=Path)
     ap.add_argument("--out-dir", required=True, type=Path)
     ap.add_argument("--poses-refit", type=Path, default=None)
@@ -146,7 +165,17 @@ def main() -> None:
     ap.add_argument("--throw-hand", default="R", choices=["R", "L"], help="the passer's throwing hand")
     ap.add_argument("--no-resume", dest="resume", action="store_false",
                     help="re-render frames whose PNG already exists (default: skip them)")
-    args = ap.parse_args()
+    return ap
+
+
+def main(argv=None) -> None:
+    from nfl_gsplat.render.profiles import apply_profile
+
+    ap = build_parser()
+    profile = apply_profile(ap, argv)
+    args = ap.parse_args(argv)
+    if profile:
+        print(f"profile: {profile}")
     if args.export_joints is not None and args.no_render and args.resume:
         # the export is filled inside the frame loop; resume would skip every frame whose PNG exists and
         # write an empty file over the last good one (2026-09-22, the v95 joints)
@@ -315,23 +344,25 @@ def main() -> None:
     K_v = intrinsics(args.width, args.height, fov_deg=args.fov)
     print(f"camera on ({centre[0]:.1f}, {centre[1]:.1f}) m")
     view_track = None
+    view_offset = 0
+    stale_views = 0
     if args.view_camera:
         from nfl_gsplat.calibration.cameras_io import load_camera_track
+        from nfl_gsplat.render.play_timeline import clip_offset as _view_offset
 
         view_track = load_camera_track(P / "cameras.npz")[args.view_camera]
+        # the timeline runs on the sideline clock; the endzone film is clip_offset frames off it (05q, the export)
+        view_offset = _view_offset(P) if args.view_camera == "endzone" else 0
         print(f"camera: the {args.view_camera} broadcast camera's own pose per frame "
-              f"({int(view_track.width)}x{int(view_track.height)} scaled to {args.width}x{args.height})")
+              f"({int(view_track.width)}x{int(view_track.height)} scaled to {args.width}x{args.height}), "
+              f"its frame = timeline frame {view_offset:+d}")
 
     def broadcast_view(f):
-        """``(K, R, t)`` of the broadcast camera at frame ``f`` (the last solved frame at or before it)."""
-        g = min(int(f), len(view_track.conf) - 1)
-        while g > 0 and view_track.conf[g] <= 0:
-            g -= 1
-        K = np.asarray(view_track.K[g], float).copy()
-        sx, sy = args.width / float(view_track.width), args.height / float(view_track.height)
-        K[0, :] *= sx
-        K[1, :] *= sy
-        return K, np.asarray(view_track.R[g], float), np.asarray(view_track.t[g], float)
+        """``(K, R, t)`` of the broadcast camera at timeline frame ``f`` (see broadcast_camera)."""
+        nonlocal stale_views
+        K, R, t, g = broadcast_camera(view_track, f, view_offset, args.width, args.height)
+        stale_views += int(g != int(f) + view_offset)
+        return K, R, t
 
     path = None
     if args.follow:
@@ -642,6 +673,9 @@ def main() -> None:
               f"{len(ball_out)} ball frames -> {args.export_joints}")
     if args.no_render:
         return
+    if stale_views:
+        print(f"camera: {stale_views} frames drew through the last solved {args.view_camera} frame before them "
+              f"(their own was unsolved or past the clip)")
     mp4 = args.out_dir / "play.mp4"
     with imageio.get_writer(mp4, fps=args.fps / max(1, args.stride), codec="libx264",
                             quality=8, macro_block_size=None) as w:

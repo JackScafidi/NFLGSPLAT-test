@@ -1,0 +1,46 @@
+# Named looks for scripts/05k_render_hifi.py --profile NAME (nfl_gsplat/render/profiles.py).
+#
+# Keys are 05k's argparse names (eye_offset for --eye-offset). A profile sets 05k's DEFAULTS, so any flag
+# on the command line still wins. Every profile renders at stride 1, the film's own 59.94 fps (review V08).
+# The look is the one the published clips were made with: kit uniforms with numbers and helmets, pads,
+# the synthetic gait, the ball and the carry/throw/catch poses, the stadium backdrop and the key light.
+# Add `shadows: true` here once you have compared it on the PC (05k --shadows, PR "ground shadows").
+
+_look: &look
+  uniforms: true
+  numbers: true
+  helmets: true
+  pads: true
+  gait: true
+  ball: true
+  sky: true
+  shade: true
+  stride: 1
+
+# the hero camera: dollies with the play's smoothed centroid from the near sideline
+follow:
+  <<: *look
+  follow: true
+  eye_offset: [2.0, -26.0, 10.0]
+  fov: 50.0
+
+# a low skycam behind the offence, following the play
+skycam:
+  <<: *look
+  follow: true
+  eye_offset: [18.0, -3.0, 7.0]
+  fov: 55.0
+
+# the sideline broadcast camera's own solved pose per frame: overlays the sideline film frame for frame
+broadcast_sideline:
+  <<: *look
+  view_camera: sideline
+  width: 1280
+  height: 720
+
+# the endzone broadcast camera, its clip offset applied (clip_offset.json)
+broadcast_endzone:
+  <<: *look
+  view_camera: endzone
+  width: 1280
+  height: 720

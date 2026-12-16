@@ -75,6 +75,10 @@ hifi      scripts/05k_render_hifi.py          THE DELIVERABLE: render.timeline g
                                               the 34 m camera is 10 s, a 20 m one 50 s); --uniforms
                                               (synthetic kit by region, THE look); --pads (shoulders
                                               out) judged on a frame: negligible at 150 px, off
+                                              --profile NAME takes a named look from
+                                              configs/render_profiles.yaml (flags still win);
+                                              --view-camera endzone reads the endzone pose at
+                                              timeline frame + clip_offset.json
 render    scripts/05d_render_play.py          preview, world mode: bodies at the fused placement with the
                                               fitted appearance (--fitted-appearance); CPU preview
                                               splatter; --ply-dir writes scene PLYs for 05h (gsplat)
