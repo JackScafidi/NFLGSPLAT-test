@@ -162,6 +162,11 @@ def main() -> None:
                     help="measure the endzone camera's common-mode offset on the UNSNAPPED sideline points and correct every "
                          "endzone point by it before the depth snap (pair_rule.EZ_COMMON_MODE_BEFORE_SNAP, L15; off by default)")
     ap.add_argument("--throw-hand", default="R", choices=["R", "L"], help="the passer's throwing hand")
+    ap.add_argument("--shadows", action="store_true",
+                    help="cast each body's (and the ball's) shadow from the key light onto the turf, with a contact "
+                         "darkening under planted feet (render.shadow); renders the field and the bodies in two passes")
+    ap.add_argument("--shadow-opacity", type=float, default=None, help="with --shadows: default render.shadow.OPACITY")
+    ap.add_argument("--contact", type=float, default=None, help="with --shadows: default render.shadow.CONTACT")
     ap.add_argument("--no-resume", dest="resume", action="store_false",
                     help="re-render frames whose PNG already exists (default: skip them)")
     ap.add_argument("--backend", default="torch", choices=["torch", "gsplat"],
@@ -460,6 +465,8 @@ def main() -> None:
         ca = catch_w.get((s.pid, f))
         w = hold_w.get((s.pid, f), 0.0)
         verts, joints = placed
+        if casters is not None:                   # --shadows: what this body casts (posed mesh, ankles)
+            casters.append((verts, faces, joints[[7, 8]]))
         if th is not None and f < throw_release and th[0] >= 0.5:
             hands_at[f] = ball_at_hand(joints, args.throw_hand)
         elif ca is not None and f >= catch_frame:
@@ -549,8 +556,26 @@ def main() -> None:
         if f in hands_at:
             xyz = hands_at[f]                     # in the holder's hands, wherever his arms are
         verts, bfaces, colours = ball_mesh(xyz, v)
+        if casters is not None:
+            casters.append((verts, bfaces, None))
         b = tune(mesh_to_gaussians(verts, bfaces, colour=colours))
         return col.batch_to_linear(b) if args.linear else b
+
+    casters: list | None = None                   # --shadows: filled per frame by body_batch and ball_batch
+    body_renderer = None
+    shadow_kw: dict = {}
+    if args.shadows:
+        from nfl_gsplat.render import shadow as _shadow
+
+        # the bodies' own pass: no static part, drawn over the shadowed field of pass 1
+        body_renderer = fr.FrameRenderer(args.backend, device=args.device, rasterize_mode=args.rasterize_mode,
+                                         eps2d=args.eps2d)
+        if args.shadow_opacity is not None:
+            shadow_kw["opacity"] = args.shadow_opacity
+        if args.contact is not None:
+            shadow_kw["contact"] = args.contact
+        print(f"shadows: key light {tuple(round(x, 2) for x in shd.KEY_LIGHT)}, opacity "
+              f"{shadow_kw.get('opacity', _shadow.OPACITY)}, contact {shadow_kw.get('contact', _shadow.CONTACT)}")
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
     backdrop = {}                                     # the sky for a camera already drawn (a still camera)
@@ -565,6 +590,8 @@ def main() -> None:
         if args.no_render:
             frame_bodies(states, f)                       # fills the export and the holder's hands
             continue
+        if args.shadows:
+            casters = []
         dynamic = frame_bodies(states, f) + ([ball_batch(f)] if f in ball else [])
         if path is not None and f in path:
             R_v, t_v = look_at(*path[f])
@@ -585,7 +612,17 @@ def main() -> None:
                 bg = tuple(col.srgb_to_linear(np.array([0.06, 0.06, 0.08])).tolist()) if args.linear else (0.06, 0.06, 0.08)
             if ground_tex is not None:            # --field-mode texture: the field over the backdrop, cached by pose
                 bg = torch.from_numpy(ground_tex.over(bg, K_v, R_v, t_v, args.width, args.height)).to(args.device)
-            img = renderer.render(dynamic, K_v, R_v, t_v, args.width, args.height, background=bg)
+            if args.shadows:
+                # pass 1 the field over the backdrop, darkened by the shadows on the ground plane; pass 2 the
+                # bodies and the ball over that (they stand above z = 0, so always in front of the field)
+                ground = renderer.render([], K_v, R_v, t_v, args.width, args.height, background=bg)
+                gs = _shadow.shadow_map([(v_, f_) for v_, f_, _a in casters],
+                                        ankles=[a for _v, _f, a in casters if a is not None], **shadow_kw)
+                ground = _shadow.shade_image(ground, gs, K_v, R_v, t_v)
+                img = (body_renderer.render(dynamic, K_v, R_v, t_v, args.width, args.height, background=ground)
+                       if any(b is not None and b.num_gaussians for b in dynamic) else ground)
+            else:
+                img = renderer.render(dynamic, K_v, R_v, t_v, args.width, args.height, background=bg)
         if args.linear:                              # blur the light, then encode once and round
             frame = img.clamp(0, 1).cpu().numpy().astype(np.float32)
             if args.post_blur > 0:
