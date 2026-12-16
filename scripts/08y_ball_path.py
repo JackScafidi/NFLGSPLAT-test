@@ -23,9 +23,10 @@ import sys
 from pathlib import Path
 
 import numpy as np
-from nfl_gsplat.utils.io import atomic_write_text
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from nfl_gsplat.utils.io import atomic_write_text  # noqa: E402
 
 FPS = 59.94
 G = 9.81

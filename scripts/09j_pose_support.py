@@ -23,9 +23,10 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from nfl_gsplat.utils.io import atomic_write_text
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from nfl_gsplat.utils.io import atomic_write_text  # noqa: E402
 
 COCO_TO_SMPLX = {5: 16, 6: 17, 7: 18, 8: 19, 9: 20, 10: 21, 11: 1, 12: 2, 13: 4, 14: 5, 15: 7, 16: 8}
 
