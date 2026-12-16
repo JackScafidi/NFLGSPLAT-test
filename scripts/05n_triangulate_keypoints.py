@@ -15,14 +15,23 @@ pose.triangulate.triangulate_joints_two_view. Writes a blob in the
 fused-joints format so 05f_refit_fused.py fits SMPL-X parameters to it
 unchanged. Runs in the SMPL-X env (numpy 1 pickles).
 
+--weighted-dlt (off by default) switches the solver to
+TriangulationConfig(method="weighted"): normalised, confidence- and
+depth-weighted DLT over all frames at once, an explicit depth > 0 test, and
+a per-frame left/right label check between the views (the detector's L/R
+flips otherwise triangulate between the legs). It prints the frames swapped
+and the pooled median reprojection of the plain DLT next to the weighted one.
+
 USAGE:
   python scripts/05n_triangulate_keypoints.py --play-dir data/all22/<game>/play_001
+  python scripts/05n_triangulate_keypoints.py --play-dir P --weighted-dlt --out P/poses_tri_weighted.json
   python scripts/05f_refit_fused.py --play-dir P --fused P/poses_tri.json \\
       --poses P/poses_sideline.json --identity P/identity_resolved.pkl --out P/poses_refit_tri.json
 """
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import pickle
 import sys
 import time
@@ -91,6 +100,9 @@ def main() -> None:
     ap.add_argument("--min-conf", type=float, default=0.3)
     ap.add_argument("--reproj-px-max", type=float, default=20.0)
     ap.add_argument("--offset", type=int, default=None, help="endzone frame offset; default: solved")
+    ap.add_argument("--weighted-dlt", action="store_true",
+                    help="normalised confidence-weighted DLT with cheirality and L/R label check "
+                         "(pose.triangulate, method='weighted'); default: the plain DLT")
     args = ap.parse_args()
 
     P = args.play_dir
@@ -105,7 +117,8 @@ def main() -> None:
         raise SystemExit(f"need keypoints from two cameras, got {cams}")
     cam_a, cam_b = ("sideline", "endzone") if set(cams) == {"sideline", "endzone"} else cams
     views = per_player_views(kdf, min_conf=args.min_conf)
-    cfg = TriangulationConfig(reproj_px_max=args.reproj_px_max, conf_min=args.min_conf)
+    method = "weighted" if args.weighted_dlt else "dlt"
+    cfg = TriangulationConfig(reproj_px_max=args.reproj_px_max, conf_min=args.min_conf, method=method)
     t0 = time.time()
 
     # Frame offset: the shift of the endzone clip that makes the views agree. 05o's
@@ -125,7 +138,7 @@ def main() -> None:
                 if not frames:
                     continue
                 cams_d = {cam_a: RowTrack(tracks[cam_a], frames), cam_b: RowTrack(tracks[cam_b], frames, d)}
-                loose = TriangulationConfig(reproj_px_max=np.inf, conf_min=args.min_conf)
+                loose = TriangulationConfig(reproj_px_max=np.inf, conf_min=args.min_conf, method=method)
                 res = triangulate_joints_two_view(obs, cams_d, loose)
                 e = res.reproj[res.valid]
                 errs.extend(e.reshape(-1).tolist())
@@ -139,12 +152,22 @@ def main() -> None:
     fused: dict = {}
     stats: dict = {}
     n_joints = n_valid = n_obs_joints = 0
+    # --weighted-dlt only: the plain DLT on the same input, to say what changed
+    n_swaps = n_frames = 0
+    reproj_plain: list = []
+    reproj_weighted: list = []
     for pid, v in views.items():
         frames, obs = stack_pair(v, cam_a, cam_b, offset)
         if not frames:
             continue
         cams_d = {cam_a: RowTrack(tracks[cam_a], frames), cam_b: RowTrack(tracks[cam_b], frames, offset)}
         res = triangulate_joints_two_view(obs, cams_d, cfg)
+        if args.weighted_dlt:
+            plain = triangulate_joints_two_view(obs, cams_d, dataclasses.replace(cfg, method="dlt"))
+            reproj_plain.extend(plain.reproj[plain.valid].reshape(-1).tolist())
+            reproj_weighted.extend(res.reproj[res.valid].reshape(-1).tolist())
+            n_swaps += int(res.lr_swapped.sum())
+            n_frames += len(frames)
         per = {}
         for i, f in enumerate(frames):
             if res.valid[i].sum() >= 6:
@@ -153,6 +176,8 @@ def main() -> None:
             fused[int(pid)] = per
             stats[int(pid)] = {"frames": len(per), "valid_joint_frac": float(res.valid.mean()),
                                "reproj_px_median": float(np.nanmedian(res.reproj[res.valid]))}
+            if args.weighted_dlt:
+                stats[int(pid)]["lr_swaps"] = int(res.lr_swapped.sum())
         n_joints += res.valid.size
         n_valid += int(res.valid.sum())
         # joints COCO-17 can reach at all: confident in either view somewhere on this player
@@ -161,6 +186,8 @@ def main() -> None:
     out = args.out or P / "poses_tri.json"
     blob = {"fused": fused, "stats": stats, "cameras": (cam_a, cam_b), "offset": int(offset),
             "source": "05n keypoints triangulation"}
+    if args.weighted_dlt:
+        blob["triangulation"] = "weighted"
     with open(out, "wb") as fh:
         pickle.dump(blob, fh)
     med = float(np.median([s["reproj_px_median"] for s in stats.values()])) if stats else float("nan")
@@ -173,6 +200,13 @@ def main() -> None:
           f"{100 * n_valid / max(1, n_joints):.0f}% of all, {100 * n_valid / max(1, n_obs_joints):.0f}% of the "
           f"COCO-observable ones, median reprojection {med:.1f} px, "
           f"{time.time() - t0:.0f} s -> {out}")
+    if args.weighted_dlt:
+        def _med(x):
+            return float(np.median(x)) if x else float("nan")
+        print(f"weighted DLT: view-B left/right labels swapped on {n_swaps} of {n_frames} player-frames; "
+              f"median reprojection (all valid joints pooled) plain DLT {_med(reproj_plain):.2f} px "
+              f"({len(reproj_plain) // 2} joints) -> weighted {_med(reproj_weighted):.2f} px "
+              f"({len(reproj_weighted) // 2} joints)")
 
 
 if __name__ == "__main__":
