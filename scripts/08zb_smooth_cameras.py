@@ -12,15 +12,18 @@ before and after (``track_jitter_px``: median px/frame^2 of a still ground point
 a constant-velocity camera does not explain; read from the track alone, no truth needed).
 
 APPLY. The repo rule "a correction must beat what it corrects, measured": ``--apply`` writes only
-if, for EVERY camera smoothed, the jitter drops and the median slide stays at or below
-``--max-slide-px`` (3 px). Otherwise it refuses (exit 2, "REFUSED") and cameras.npz is untouched.
+if, for EVERY camera smoothed, the smoother wins the held-out ruler (``ptz_path.holdout_score``:
+every 4th solved frame left out in turn, the smoothed camera there against reading between its two
+neighbours, both scored against that frame's solved camera) and the median slide against the solved
+cameras stays at or below ``--max-slide-px`` (3 px, a safety bound, not evidence). The jitter drop is
+printed but not used: a constant-velocity smoother lowers it by construction. Otherwise it refuses (exit 2, "REFUSED") and cameras.npz is untouched.
 On a write the original is kept as cameras_before_smooth.npz (an existing backup is never
 overwritten) and cameras.npz is replaced atomically. Cameras not named in ``--cams`` are written
 back as they were.
 
 USAGE (nflgsplat env):
   python scripts/08zb_smooth_cameras.py --play-dir P [--cams sideline endzone] [--centre shared|measured]
-         [--rot-acc-deg 0.005] [--zoom-acc 2e-4] [--sigma-px S] [--max-slide-px 3] [--apply]
+         [--rot-acc-deg 0.005] [--zoom-acc 2e-4] [--sigma-px S] [--max-slide-px 3] [--holdout-every 4] [--apply]
 """
 from __future__ import annotations
 
@@ -35,8 +38,8 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from nfl_gsplat.calibration.cameras_io import load_camera_track, write_camera_track  # noqa: E402
-from nfl_gsplat.calibration.ptz_path import (PathConfig, ground_slide_px, smooth_track,  # noqa: E402
-                                             track_jitter_px)
+from nfl_gsplat.calibration.ptz_path import (PathConfig, ground_slide_px, holdout_score,  # noqa: E402
+                                             smooth_track, track_jitter_px)
 from nfl_gsplat.errors import SetupError  # noqa: E402
 
 BACKUP = "cameras_before_smooth.npz"
@@ -92,6 +95,8 @@ def main(argv: list[str] | None = None) -> int:
                     help="a solved frame's pixel noise (default: measured from the track's own jitter)")
     ap.add_argument("--max-slide-px", type=float, default=3.0,
                     help="--apply refuses when the median ground slide against the solved cameras exceeds this")
+    ap.add_argument("--holdout-every", type=int, default=4,
+                    help="held-out ruler: leave out every Nth solved frame in turn (N folds)")
     ap.add_argument("--apply", action="store_true", help="rewrite cameras.npz (original kept as " + BACKUP + ")")
     args = ap.parse_args(argv)
 
@@ -124,10 +129,15 @@ def main(argv: list[str] | None = None) -> int:
                  if len(res.downweighted) else ""))
         print(f"smooth {cam}: ground slide vs solved median {s50:.2f} px, p90 {s90:.2f} px; "
               f"jitter {j0:.2f} -> {j1:.2f} px/frame^2")
-        if not (np.isfinite(j0) and np.isfinite(j1)):
-            reasons.append(f"{cam}: no three consecutive solved frames, the jitter cannot be measured")
-        elif not j1 < j0:
-            reasons.append(f"{cam}: jitter did not drop ({j0:.2f} -> {j1:.2f} px/frame^2)")
+        hs = holdout_score(tr, cfg, every=args.holdout_every)
+        print(f"smooth {cam}: held-out ruler over {hs.n_frames} frames (every {args.holdout_every}th solved frame "
+              f"left out, then compared with its solved camera): smoother {hs.smooth_px:.3f} px, "
+              f"read between neighbours {hs.baseline_px:.3f} px")
+        if hs.n_frames == 0:
+            reasons.append(f"{cam}: no solved frame has solved neighbours, the held-out ruler cannot be measured")
+        elif not hs.smoother_wins:
+            reasons.append(f"{cam}: on held-out frames the smoother ({hs.smooth_px:.3f} px) does not beat reading "
+                           f"between neighbours ({hs.baseline_px:.3f} px)")
         if not s50 <= args.max_slide_px:
             reasons.append(f"{cam}: median ground slide {s50:.2f} px is above --max-slide-px {args.max_slide_px:g}")
         out[cam] = res.track

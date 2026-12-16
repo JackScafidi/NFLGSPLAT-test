@@ -101,3 +101,14 @@ def test_missing_fps_unknown_camera_and_extra_entries_fail_loudly(play):
     np.savez(P / "cameras.npz", **d)
     with pytest.raises(SetupError, match="fps"):
         mod.main(["--play-dir", str(P)])
+
+
+def test_a_smoother_that_loses_on_held_out_frames_is_refused(play, capsys):
+    P, _ = play
+    before = (P / "cameras.npz").read_bytes()
+    # a prior this stiff cannot follow the pan, so reading between neighbours predicts held-out frames better
+    assert _load().main(["--play-dir", str(P), "--apply", "--rot-acc-deg", "1e-6", "--zoom-acc", "1e-8",
+                         "--max-slide-px", "1000"]) == 2
+    out = capsys.readouterr().out
+    assert "REFUSED" in out and "held-out frames" in out
+    assert (P / "cameras.npz").read_bytes() == before

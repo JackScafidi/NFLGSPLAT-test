@@ -502,3 +502,60 @@ def ground_slide_px(track_a, track_b, frames=None, cfg: PathConfig = PathConfig(
                         K[:, 1, 1] / K[:, 0, 0], K[:, 0, 2], K[:, 1, 2])
         out.append(uv)
     return np.sqrt(np.mean(np.sum((out[0] - out[1]) ** 2, -1), -1))
+
+
+@dataclass
+class HoldoutScore:
+    """Held-out ruler of a smoother: median ground slide (px) at held-out solved frames between each
+    candidate's camera there and the measured one, for the smoother and for the baseline."""
+
+    smooth_px: float
+    baseline_px: float
+    n_frames: int
+
+    @property
+    def smoother_wins(self) -> bool:
+        return bool(np.isfinite(self.smooth_px) and np.isfinite(self.baseline_px)
+                    and self.smooth_px < self.baseline_px)
+
+
+def holdout_score(track, cfg: PathConfig = PathConfig(), every: int = 4) -> HoldoutScore:
+    """Score the smoother on frames it never saw (the "beats what it corrects, measured" ruler).
+
+    In ``every`` folds, every ``every``-th solved frame (whose two neighbours are solved and kept) is
+    set unsolved, the path is smoothed, and its camera at the held frame is compared with that frame's
+    measured camera by ``ground_slide_px``. The baseline is what the pipeline would do without the
+    smoother: the held frame read between its two neighbours (``track_interp``, slerp on R, linear on
+    K and the centre). The measured camera is truth plus noise independent of both predictions, so
+    both medians carry the same noise and the smaller one is the better prediction of the truth.
+    A fit's own residuals cannot show this: a constant-velocity smoother lowers jitter by construction."""
+    from nfl_gsplat.calibration.cameras_io import CameraTrack
+    from nfl_gsplat.calibration.track_interp import interpolate_cameras
+
+    conf = np.asarray(track.conf, float)
+    T = len(conf)
+    K, R, t = (np.asarray(a, float) for a in (track.K, track.R, track.t))
+    sm, bl = [], []
+    for k in range(every):
+        f = np.arange(k, T, every)
+        f = f[(f >= 1) & (f <= T - 2)]
+        f = f[(conf[f] > 0) & (conf[f - 1] > 0) & (conf[f + 1] > 0)]
+        if not len(f):
+            continue
+        cmask = conf.copy()
+        cmask[f] = 0.0
+        masked = CameraTrack(K=K, R=R, t=t, conf=cmask, width=track.width, height=track.height)
+        res = smooth_track(masked, cfg)
+        sm.append(ground_slide_px(res.track, track, frames=f, cfg=cfg))
+        idx = np.stack([f - 1, f + 1], 1).reshape(-1)
+        pair = CameraTrack(K=K[idx], R=R[idx], t=t[idx], conf=np.ones(len(idx)), width=track.width,
+                           height=track.height)
+        Kb, Rb, tb = interpolate_cameras(pair, 2.0 * np.arange(len(f)) + 0.5)
+        Kc, Rc, tc = K.copy(), R.copy(), t.copy()
+        Kc[f], Rc[f], tc[f] = Kb, Rb, tb
+        base = CameraTrack(K=Kc, R=Rc, t=tc, conf=conf, width=track.width, height=track.height)
+        bl.append(ground_slide_px(base, track, frames=f, cfg=cfg))
+    if not sm:
+        return HoldoutScore(float("nan"), float("nan"), 0)
+    s, b = np.concatenate(sm), np.concatenate(bl)
+    return HoldoutScore(float(np.median(s)), float(np.median(b)), int(len(s)))
