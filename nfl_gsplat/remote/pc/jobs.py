@@ -175,8 +175,8 @@ def start(store: Store, req: dict) -> dict:
         absent = [i["path"] for i in receive.missing(store, req["inputs"])]
         if absent:
             raise AgentError(f"these inputs are not on the PC as the laptop has them: {absent}; run again.")
-        for a in req["attachments"]:
-            receive.plain(a["path"])
+        for a in req["attachments"]:                          # the path has no way out, the digest is one
+            receive.destination(store, {"root": "files", "path": a["path"], "sha256": a.get("sha256")})
         receive.set_aside(store, req["listing"], req["inputs"])
         folder, key, resumed = _run_dir(store, req, jobs)
         job = {"id": _new_id(store, req["snapshot"]), "state": "running", "stage": None, "stages": [],
