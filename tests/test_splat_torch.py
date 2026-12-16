@@ -113,3 +113,86 @@ def test_a_dense_opaque_plane_renders_flat():
     assert interior.mean(dim=(0, 1))[0] > 0.7
     assert interior.std(dim=(0, 1)).max() < 0.02, interior.std(dim=(0, 1))
 
+
+
+# --- antialias: Mip-Splatting's 2-D filter (Yu et al., CVPR 2024, eq. 9) -----------------------------------------
+
+
+def _lone(sigma, opacity=0.9, X=(0.1, 0.0, 1.0), requires_grad=False):
+    batch = _batch([list(X)], [[1.0, 1.0, 1.0]], sigma=sigma, opacity=opacity)
+    return st.SceneParams.from_batch(batch, requires_grad=requires_grad)
+
+
+def test_antialias_off_is_the_default_and_bit_identical():
+    K, R, t = _camera()
+    xyz = np.random.default_rng(2).normal(scale=0.4, size=(50, 3)) + [0, 0, 1]
+    batch = _batch(xyz, np.random.default_rng(3).uniform(size=(50, 3)), sigma=0.02)
+    scene = st.SceneParams.from_batch(batch)
+    a = st.render(scene, K, R, t, crop=(0, 0, W, H))
+    b = st.render(scene, K, R, t, crop=(0, 0, W, H), antialias=False)
+    assert torch.equal(a, b)
+    three = st.project(scene, K, R, t)
+    four = st.project(scene, K, R, t, return_aa=True)
+    assert len(three) == 3 and len(four) == 4
+    for x, y in zip(three, four[:3]):
+        assert torch.equal(x, y)
+    comp = four[3]
+    assert (comp > 0).all() and (comp <= 1).all()
+    c = st.render(scene, K, R, t, crop=(0, 0, W, H), antialias=True)
+    assert not torch.equal(a, c)                              # 0.02 m is under a pixel here: the filter acts
+
+
+def test_antialias_leaves_a_gaussian_much_larger_than_a_pixel_nearly_unchanged():
+    K, R, t = _camera()
+    scene = _lone(0.15)                                       # ~4 px
+    a = st.render(scene, K, R, t, crop=(0, 0, W, H), background=(0.0, 0.0, 0.0))
+    b = st.render(scene, K, R, t, crop=(0, 0, W, H), background=(0.0, 0.0, 0.0), antialias=True)
+    assert (a - b).abs().max() < 0.03
+    assert abs(float(a.sum() / b.sum()) - 1.0) < 0.03
+
+
+def test_antialias_keeps_a_sub_pixel_gaussians_integrated_coverage():
+    """White over black, one Gaussian: each pixel is its alpha, so the image's sum is the footprint's integral,
+    ``opacity * 2 pi sqrt(det S)`` with ``S`` the undilated 2-D covariance."""
+    K, R, t = _camera()
+    opacity = 0.9
+    scene = _lone(0.009, opacity=opacity)                     # ~0.25 px
+    _m, cov, _d, comp = st.project(scene, K, R, t, return_aa=True)
+    raw = cov[0] - st.PIXEL_EPS * torch.eye(2)
+    sig = torch.sqrt(torch.linalg.eigvalsh(raw))
+    assert float(sig.max()) < 0.4, sig                       # under half a pixel
+    true = opacity * 2 * np.pi * float(torch.sqrt(torch.det(raw)))
+    bg = (0.0, 0.0, 0.0)
+    plain = float(st.render(scene, K, R, t, crop=(0, 0, W, H), background=bg)[..., 0].sum())
+    aa = float(st.render(scene, K, R, t, crop=(0, 0, W, H), background=bg, antialias=True)[..., 0].sum())
+    assert abs(aa / true - 1.0) < 0.1, (aa, true)            # ALPHA_CUT trims a few % of the tail
+    assert plain > 3.0 * true, (plain, true)                  # the dilation alone inflates it
+    assert abs(float(comp[0]) - float(torch.sqrt(torch.det(raw) / torch.det(cov[0])))) < 1e-5
+
+
+def test_antialias_gradients_reach_colour_scale_and_opacity():
+    K, R, t = _camera()
+    xyz = np.random.default_rng(0).normal(scale=0.3, size=(20, 3)) + [0, 0, 1]
+    batch = _batch(xyz, np.random.default_rng(1).uniform(size=(20, 3)), sigma=0.02)
+    scene = st.SceneParams.from_batch(batch, requires_grad=True)
+    img = st.render(scene, K, R, t, crop=(40, 20, 80, 80), antialias=True)
+    img.abs().mean().backward()
+    for name in ("colour", "log_scale_mult", "opacity_logit"):
+        g = getattr(scene, name).grad
+        assert g is not None and torch.isfinite(g).all() and g.abs().sum() > 0, name
+
+
+def test_antialias_scale_gradient_carries_the_compensation():
+    """A sub-pixel Gaussian's coverage grows with its area under the filter (comp ~ sqrt det S), while without it
+    the dilation hides most of the growth: d(coverage)/d(log scale) is larger with antialias."""
+    K, R, t = _camera()
+    grads = []
+    for aa in (False, True):
+        scene = _lone(0.009, requires_grad=True)
+        st.render(scene, K, R, t, crop=(0, 0, W, H), background=(0.0, 0.0, 0.0), antialias=aa).sum().backward()
+        g = scene.log_scale_mult.grad
+        assert torch.isfinite(g).all()
+        cov = float(st.render(_lone(0.009), K, R, t, crop=(0, 0, W, H), background=(0.0, 0.0, 0.0),
+                              antialias=aa).sum())
+        grads.append(float(g[0]) / cov)                     # relative: d log(coverage) / d log(scale)
+    assert grads[1] > 1.5 * grads[0] and grads[1] > 1.5, grads

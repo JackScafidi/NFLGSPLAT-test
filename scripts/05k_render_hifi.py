@@ -144,9 +144,20 @@ def main() -> None:
                     help="draw the football from <play-dir>/ball.json (08y_ball_path.py); the holder's arms carry it "
                          "and the passer throws it (render.carry)")
     ap.add_argument("--throw-hand", default="R", choices=["R", "L"], help="the passer's throwing hand")
+    ap.add_argument("--antialias", action="store_true",
+                    help="Mip-Splatting's 2-D filter in the splatter (splat_torch.render antialias): each splat's "
+                         "opacity scaled by sqrt(det S / det(S + eps I)) so the 0.3 px^2 dilation stops bloating "
+                         "thin limbs and small dense discs")
+    sky_grp = ap.add_argument_group("sky consistency", "make the --sky backdrop meet the splatted field")
+    sky_grp.add_argument("--sky-turf-match", action="store_true",
+                         help="with --sky: the backdrop's turf is the field texture's own edge colour "
+                              "(render.sky.turf_colour) instead of the darker hand-set TURF, and its pixel centres "
+                              "are the splatter's integer ones (pixel_centre 0.0) instead of +0.5")
     ap.add_argument("--no-resume", dest="resume", action="store_false",
                     help="re-render frames whose PNG already exists (default: skip them)")
     args = ap.parse_args()
+    if args.sky_turf_match and not args.sky:
+        ap.error("--sky-turf-match changes the --sky backdrop; pass --sky too")
     if args.export_joints is not None and args.no_render and args.resume:
         # the export is filled inside the frame loop; resume would skip every frame whose PNG exists and
         # write an empty file over the last good one (2026-09-22, the v95 joints)
@@ -296,6 +307,13 @@ def main() -> None:
         field_tex, field_res = render_field_texture(res_m=args.field_res_m), args.field_res_m
     f_xyz, f_rot, f_scale, f_opac, f_dc = texture_to_gaussians(field_tex, field_res)
     field = batch_from_arrays(f_xyz, f_rot, f_scale, f_opac, np.asarray(f_dc, np.float32)[:, :, None])
+    sky_kw: dict = {}
+    if args.sky_turf_match:
+        from nfl_gsplat.render import sky as _sky
+
+        sky_kw = {"turf": _sky.turf_colour(field_tex), "pixel_centre": 0.0}
+        print("sky turf matched to the field's edge: RGB "
+              + ", ".join(f"{255 * c:.0f}" for c in sky_kw["turf"]))
 
     def tune(batch):
         """--splat-sigma / --splat-opacity applied to a batch in place."""
@@ -534,10 +552,11 @@ def main() -> None:
             if args.sky:
                 from nfl_gsplat.render import sky as _sky
 
-                bg = torch.from_numpy(_sky.backdrop(np.asarray(K_v, float), np.asarray(R_v, float), np.asarray(t_v, float), args.width, args.height))
+                bg = torch.from_numpy(_sky.backdrop(np.asarray(K_v, float), np.asarray(R_v, float), np.asarray(t_v, float), args.width, args.height, **sky_kw))
             else:
                 bg = (0.06, 0.06, 0.08)
-            img = st.render(sp, K_v, R_v, t_v, crop=(0, 0, args.width, args.height), background=bg)
+            img = st.render(sp, K_v, R_v, t_v, crop=(0, 0, args.width, args.height), background=bg,
+                            antialias=args.antialias)
         frame = (255 * img.clamp(0, 1).cpu().numpy()).astype(np.uint8)
         if args.post_blur > 0:
             import cv2
