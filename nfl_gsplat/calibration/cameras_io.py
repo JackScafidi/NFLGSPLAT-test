@@ -24,6 +24,7 @@ import numpy as np
 
 from nfl_gsplat.errors import SetupError
 from nfl_gsplat.utils.geometry import CameraIntrinsics, CameraPose
+from nfl_gsplat.utils.io import atomic_write_bytes
 from nfl_gsplat.utils.lens import LensModel
 from nfl_gsplat.utils.logging import get_logger
 
@@ -102,8 +103,9 @@ def write_lens_json(path: Path | str, lenses: dict[str, LensModel]) -> Path:
     path = Path(path)
     if path.is_dir():
         path = path / LENS_JSON
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({cam: lm.to_dict() for cam, lm in lenses.items()}, indent=2))
+    # Atomic (temp file + rename): a crash part-way must not leave a truncated lens.json that
+    # every later reader of cameras.npz would trip on.
+    atomic_write_bytes(path, json.dumps({cam: lm.to_dict() for cam, lm in lenses.items()}, indent=2).encode())
     return path
 
 
