@@ -46,3 +46,30 @@ def test_write_load_roundtrip(tmp_path):
 def test_load_missing_raises(tmp_path):
     with pytest.raises(SetupError, match="cameras.npz"):
         load_camera_track(tmp_path / "nope.npz")
+
+
+@pytest.mark.parametrize("frame,inside", [(-1, False), (0, True), (4, True), (5, False),
+                                          (np.int64(2), True), (2.0, True), (2.5, False), (np.float64(4.0), True)])
+def test_in_range(frame, inside):
+    assert _track(T=5).in_range(frame) is inside
+
+
+@pytest.mark.parametrize("frame", [-1, 5, 2.5, -15])
+def test_strict_lookup_refuses_frames_outside_the_track(frame):
+    from nfl_gsplat.errors import CalibrationError
+
+    with pytest.raises(CalibrationError, match="outside the track"):
+        _track(T=5).at(frame, strict=True)
+
+
+def test_strict_lookup_returns_the_frame_inside_the_track():
+    tr = _track(T=5)
+    for f in (0, 4, np.int64(3)):
+        assert tr.at(f, strict=True)[0].fx == 2600.0 + int(f)
+
+
+@pytest.mark.parametrize("frame,expect", [(-1, 0), (0, 0), (4, 4), (5, 4)])
+def test_at_clamped_is_the_old_clamp(frame, expect):
+    tr = _track(T=5)
+    assert tr.at_clamped(frame)[0].fx == 2600.0 + expect
+    assert tr.at(frame)[0].fx == 2600.0 + expect             # non-strict default is unchanged (C04)
