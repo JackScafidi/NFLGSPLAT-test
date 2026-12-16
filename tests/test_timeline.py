@@ -1389,3 +1389,11 @@ def test_smooth_xy_along_the_sideline_ray_takes_the_longer_window():
     assert np.std(along_new) < 0.5 * np.std(along_old)                 # the depth noise averaged down
     across_new = (new[mid] - base) @ v
     assert np.allclose(across_new, 0.05 * t[mid], atol=0.02)           # the walk across the ray kept
+
+
+def test_a_frame_with_no_views_record_inherits_the_nearest_one_when_frames_do_not_start_at_zero():
+    frames = list(range(100, 124))
+    ground = {f: {1: np.array([10.0, 2.0])} for f in frames}
+    views = {f: {1: ("sideline",)} for f in frames if f != 110}
+    out = tl.build_timeline(frames, ground, {}, views_by_frame=views)
+    assert out.states[110][0].views == ("sideline",)
