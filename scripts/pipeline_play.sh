@@ -90,7 +90,7 @@ PLAY="$(basename "$P")"
 # The play's facts. No defaults: until 2026-12 they defaulted to play 1's (KC, BAL,
 # week 1, season 2024, KC on offence), so a second game ran on the wrong rosters and
 # printed nothing to say so. configs/plays/<play>.yaml sets them for a remote run.
-RED="${RED:-}"; WHITE="${WHITE:-}"               # the saturated and the white kit's team codes (08c, 08f, render.uniform)
+RED="${RED:-}"; WHITE="${WHITE:-}"               # the saturated and the white kit's team codes (08c, 08f, 08t, 08u, render.uniform)
 OFFENCE="${OFFENCE:-}"                           # the team with the ball: its formation gives the roles (08n)
 SEASON="${SEASON:-}"; WEEK="${WEEK:-}"           # the game's season and week: 08c reads that week's roster
 missing=""
@@ -395,13 +395,13 @@ if ! done_ switches; then
   # snapshot first: 08v carries posed frames across every relabel below by joining this table to the
   # result on (cam, frame, track_id), so the caches stop rendering fragments default-posed
   cp "$P/tracks.parquet" "$P/tracks.parquet.preswitches"
-  "$PYN" scripts/08u_unpair_bad_runs.py --play-dir "$P" --apply 2>&1 | keep \
+  "$PYN" scripts/08u_unpair_bad_runs.py --play-dir "$P" --teams "$RED,$WHITE" --saturated "$RED" --apply 2>&1 | keep \
      | grep -v "Warning\|warn" | grep -E "intervals|rows moved|identit|Error|Traceback" || fail switches
   # 08t reports ONE cut per id (the earliest), and the fragments it creates carry switches of their
   # own: play 1 needed four passes to a fixpoint (25 + 8 + 4 + 0 cuts, six of them inside the live
   # play on first-pass fragments). Loop until a pass cuts nothing.
   for pass in 1 2 3 4 5 6 7 8; do
-    out="$("$PYN" scripts/08t_cut_track_switches.py --play-dir "$P" --max-frame "${CUT_TO_FRAME:-999999}" --apply 2>&1 | keep \
+    out="$("$PYN" scripts/08t_cut_track_switches.py --play-dir "$P" --teams "$RED,$WHITE" --saturated "$RED" --max-frame "${CUT_TO_FRAME:-999999}" --apply 2>&1 | keep \
        | grep -v "Warning\|warn" | grep -E "cuts|rows moved|Error|Traceback")" || fail switches
     log "08t pass $pass: $(echo "$out" | tr '\n' ' ')"
     case "$out" in *Error*|*Traceback*) fail switches;; *" 0 cuts"*) break;; esac
