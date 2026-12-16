@@ -129,10 +129,8 @@ def main() -> None:
     P = args.play_dir
     offset = args.offset
     if offset is None:
-        off_path = P / "clip_offset.json"
-        if not off_path.exists():
-            raise SystemExit(f"{off_path} is missing: run scripts/05o_clip_offset.py first, or pass --offset")
-        from nfl_gsplat.render.play_timeline import clip_offset  # the one reader of clip_offset.json
+        # the one reader of clip_offset.json; strict (SetupError naming 05o) once #23 is merged
+        from nfl_gsplat.render.play_timeline import clip_offset
 
         offset = clip_offset(P)
     contacts = None
