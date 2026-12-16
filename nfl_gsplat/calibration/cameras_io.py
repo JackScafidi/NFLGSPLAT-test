@@ -3,17 +3,18 @@
 Calibration is per-frame (cameras pan/tilt/zoom during a play). A
 :class:`CameraTrack` holds per-frame K/R/t for one camera; ``cameras.npz`` packs
 all cameras of a play. ``.at(frame)`` returns the (CameraIntrinsics, CameraPose)
-for a given frame (clamped to range, since the two synced clips may differ by a
-frame). Produced by scripts/02_autocalibrate.py (or the manual 02b fallback); consumed by every 3D stage.
+for a given frame; ``.at(frame, strict=True)`` refuses one outside the track, and
+``.at_clamped(frame)`` is the old clamp, by name. Produced by scripts/02_autocalibrate.py (or the manual 02b fallback); consumed by every 3D stage.
 """
 from __future__ import annotations
 
+import operator
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 
-from nfl_gsplat.errors import SetupError
+from nfl_gsplat.errors import CalibrationError, SetupError
 from nfl_gsplat.utils.geometry import CameraIntrinsics, CameraPose
 from nfl_gsplat.utils.io import atomic_npz
 
@@ -31,8 +32,38 @@ class CameraTrack:
     def num_frames(self) -> int:
         return int(self.K.shape[0])
 
-    def at(self, frame: int) -> tuple[CameraIntrinsics, CameraPose]:
-        i = max(0, min(int(frame), self.num_frames - 1))
+    def in_range(self, frame) -> bool:
+        """Whether ``frame`` is a whole frame index inside this track (0 .. num_frames - 1)."""
+        try:
+            i = operator.index(frame)
+        except TypeError:
+            if not isinstance(frame, (float, np.floating)) or not float(frame).is_integer():
+                return False
+            i = int(frame)
+        return 0 <= i < self.num_frames
+
+    def at(self, frame: int, *, strict: bool = False) -> tuple[CameraIntrinsics, CameraPose]:
+        """The camera at ``frame``.
+
+        ``strict=True`` raises CalibrationError for a frame outside the track (or not a whole
+        number) instead of returning the edge frame's camera: the endzone clip runs ~15 frames off
+        the sideline's, so a lookup one offset off still gets a plausible, wrong camera when
+        clamped. ``strict=False`` keeps the old clamp; :meth:`at_clamped` says so by name."""
+        if strict:
+            if not self.in_range(frame):
+                raise CalibrationError(
+                    f"camera frame {frame!r} is outside the track (0 .. {self.num_frames - 1}); a clip "
+                    "offset applied twice or not at all, or a track shorter than the clip. Use "
+                    "CameraTrack.in_range() to skip such frames, or at_clamped() if the edge camera "
+                    "is really wanted.")
+            return self._camera(int(frame))
+        return self.at_clamped(frame)
+
+    def at_clamped(self, frame) -> tuple[CameraIntrinsics, CameraPose]:
+        """The camera at ``frame``, clamped into the track: the edge frame's camera outside it."""
+        return self._camera(max(0, min(int(frame), self.num_frames - 1)))
+
+    def _camera(self, i: int) -> tuple[CameraIntrinsics, CameraPose]:
         K = self.K[i]
         intr = CameraIntrinsics(
             fx=float(K[0, 0]), fy=float(K[1, 1]), cx=float(K[0, 2]), cy=float(K[1, 2]),
