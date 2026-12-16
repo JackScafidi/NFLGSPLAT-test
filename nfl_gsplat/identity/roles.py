@@ -20,6 +20,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from nfl_gsplat.identity.exclusive import is_placeholder
+
 STATIC_MPS: float = 0.5
 MOVING_FRAC: float = 0.4          # the snap: fewer than this fraction of bodies still static ...
 SNAP_HOLD: int = 12               # ... for this many frames
@@ -94,7 +96,7 @@ def presnap_summary(ground: dict, boxes_df, window, *, cam: str = "sideline") ->
     """``{pid: (x, y, aspect, n)}``: median ground position and sideline box aspect over the window."""
     f0, f1 = window
     sub = boxes_df[(boxes_df["cam"] == cam) & boxes_df["frame"].between(f0, f1) & (boxes_df["track_id"] >= 0)]
-    aspect = ((sub["bbox_y2"] - sub["bbox_y1"]) / (sub["bbox_x2"] - sub["bbox_x1"]).clip(lower=1.0)).groupby(sub["track_id"]).median()
+    aspect = ((sub["bbox_y2"] - sub["bbox_y1"]) / (sub["bbox_x2"] - sub["bbox_x1"]).clip(lower=1.0)).groupby(sub["global_player_id"]).median()
     out = {}
     for pid, a in aspect.items():
         pts = [np.asarray(ground[f][pid], float) for f in range(f0, f1 + 1) if f in ground and pid in ground[f]]
@@ -109,7 +111,7 @@ def line_of_scrimmage(summary: dict, teams: dict, offence: str):
     """``(los_x, sign, y_centre)``: the midpoint between the two teams' crouched lines, the
     sign that makes the offence's side positive, and the offence line's lateral centre."""
     off = [(x, y) for pid, (x, y, a, n) in summary.items() if teams.get(pid) == offence and a < CROUCH_ASPECT]
-    de = [(x, y) for pid, (x, y, a, n) in summary.items() if teams.get(pid) not in (offence, None) and a < CROUCH_ASPECT]
+    de = [(x, y) for pid, (x, y, a, n) in summary.items() if teams.get(pid) not in (offence, None, "?") and a < CROUCH_ASPECT]
     if len(off) >= 3 and len(de) >= 2:
         xo, xd = float(np.median([x for x, _ in off])), float(np.median([x for x, _ in de]))
         return 0.5 * (xo + xd), (1.0 if xo > xd else -1.0), float(np.median([y for _, y in off]))
@@ -117,7 +119,7 @@ def line_of_scrimmage(summary: dict, teams: dict, offence: str):
     # quarter of each team instead. Weaker -- backs and receivers pull the quartile back -- so
     # it is the fallback, not the rule.
     off_all = [(x, y) for pid, (x, y, a, n) in summary.items() if teams.get(pid) == offence]
-    def_all = [(x, y) for pid, (x, y, a, n) in summary.items() if teams.get(pid) not in (offence, None)]
+    def_all = [(x, y) for pid, (x, y, a, n) in summary.items() if teams.get(pid) not in (offence, None, "?")]
     if len(off_all) < 4 or len(def_all) < 4:
         raise ValueError(f"too few bodies to place the line of scrimmage (offence {len(off_all)}, defence {len(def_all)}, "
                          f"of which crouched {len(off)} and {len(de)})")
@@ -152,7 +154,7 @@ def assign_roles(summary: dict, teams: dict, offence: str, los_x: float, sign: f
         interior.add(pid)
     for pid, (x, y, a, n) in summary.items():
         team = teams.get(pid)
-        if team is None:
+        if team in (None, "?"):              # "?": 08c could not tell the team
             continue
         dx = (x - los_x) * sign               # positive on the offence's side
         dy = abs(y - y_centre)
@@ -208,7 +210,7 @@ def roles_from_roster(merged: dict, roster_df) -> dict:
     out = {}
     for pid, p in merged.items():
         name = str(getattr(p, "player", ""))
-        if name.startswith("P") and name[1:].isdigit():
+        if is_placeholder(name):
             continue
         role = pos.get((str(getattr(p, "team", "")), name))
         if role in POSITION_BUILDS:
@@ -281,7 +283,7 @@ def apply_role_builds(merged: dict, roles: dict, builds: dict | None = None) -> 
     for pid, role in roles.items():
         key = pid if pid in merged else str(pid)
         p = merged.get(key)
-        if p is None or not str(getattr(p, "player", "")).startswith("P"):
+        if p is None or not is_placeholder(getattr(p, "player", "")):
             continue
         h, kg = builds.get(role, POSITION_BUILDS["DB"])
         h, lb = float(h), float(kg) / 0.4536
