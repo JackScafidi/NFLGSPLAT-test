@@ -336,6 +336,26 @@ def calibrate_candidates(images, width: int, height: int, *,
 SAME_CAMERA_M: float = 5.0
 
 
+def _pool_candidates(path, model, orientations, *, attempts: int,
+                     n_frames: int, vertical_deg, **kwargs):
+    """Every attempt's candidates for ``orientations``, unsorted."""
+    pool = []
+    for attempt in range(attempts):
+        images, width, height, _total = sample_frames(
+            path, n_frames + 4 * attempt, attempt * 7)
+        if len(images) < 10:
+            continue
+        players = detect_players(model, images)
+        for cand in calibrate_candidates(images, width, height,
+                                         player_boxes=players,
+                                         vertical_deg=vertical_deg,
+                                         orientations=orientations,
+                                         **kwargs):
+            cand["attempt"] = attempt
+            pool.append(cand)
+    return pool
+
+
 def candidates_for_video(path, *, attempts: int = DEFAULT_ATTEMPTS,
                          n_frames: int = 28, model=None, vertical_deg=None,
                          **kwargs):
@@ -355,31 +375,35 @@ def candidates_for_video(path, *, attempts: int = DEFAULT_ATTEMPTS,
     from ultralytics import YOLO
 
     model = model or YOLO("yolov8n.pt")
-    pool = []
-    for attempt in range(attempts):
-        images, width, height, _total = sample_frames(
-            path, n_frames + 4 * attempt, attempt * 7)
-        if len(images) < 10:
-            continue
-        players = detect_players(model, images)
-        for cand in calibrate_candidates(images, width, height,
-                                         player_boxes=players,
-                                         vertical_deg=vertical_deg,
-                                         orientations=kwargs.pop("orientations", ("upright",)),
-                                         **kwargs):
-            cand["attempt"] = attempt
-            pool.append(cand)
+    # Read once, before any attempt: popping it inside the attempt loop made
+    # every attempt after the first silently fall back to upright, and hid
+    # the caller's choice from the fallback test below, which then recursed
+    # forever on a clip nothing could solve.
+    orientations = tuple(kwargs.pop("orientations", ("upright",)))
+    tried = [orientations]
+    pool = _pool_candidates(path, model, orientations, attempts=attempts,
+                            n_frames=n_frames, vertical_deg=vertical_deg,
+                            **kwargs)
 
-    if not pool and "quarter-turn" not in kwargs.get("orientations", ()):
+    if not pool and "quarter-turn" not in orientations:
         # Upright found nothing. The quarter turn was dropped from the default
         # because it never won on the first play's sideline and doubled the
         # cost; on the second play's sideline it was the ONLY orientation that
-        # produced a camera. Try it only when upright comes up empty.
+        # produced a camera. Try it only when upright comes up empty, and only
+        # once.
         _LOG.info("%s: no upright camera; trying the quarter turn",
                   Path(path).name)
-        return candidates_for_video(path, attempts=attempts, n_frames=n_frames,
-                                    model=model, orientations=("quarter-turn",),
-                                    vertical_deg=vertical_deg, **kwargs)
+        tried.append(("quarter-turn",))
+        pool = _pool_candidates(path, model, ("quarter-turn",),
+                                attempts=attempts, n_frames=n_frames,
+                                vertical_deg=vertical_deg, **kwargs)
+    if not pool:
+        raise CalibrationError(
+            f"{Path(path).name}: no camera could be solved from paint in "
+            f"{attempts} frame samples of {n_frames}+ frames, orientations "
+            f"tried {' then '.join('/'.join(o) for o in tried)}. Check the "
+            "clip shows field paint, then raise attempts or n_frames, or "
+            "widen vertical_deg if its yard lines lean past it.")
     pool.sort(key=lambda d: (d["quality"]["player_cost"]
                              if np.isfinite(d["quality"]["player_cost"])
                              else 1e9, d["quality"]["rms_px"]))
