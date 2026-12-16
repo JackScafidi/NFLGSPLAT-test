@@ -3,7 +3,7 @@ cached under <play-dir>/person_masks/<model>/<cam>/<frame:06d>.npz (nfl_gsplat.s
 
   05w_person_masks.py --play-dir P [--model sam2|maskrcnn] [--model-id facebook/sam2.1-hiera-large]
       [--device cuda] [--cams sideline endzone] [--stride 1] [--start F] [--end F]
-      [--min-box-px 12] [--no-resume] [--limit N]
+      [--min-box-px 12] [--frames-from SILHOUETTE_DIR] [--no-resume] [--limit N]
 
 Boxes come from P/tracks.parquet (rows with track_id < 0 dropped; the player is global_player_id;
 frames are each camera's OWN frame numbers). Frames come from P/<cam>.mp4, decoded forward once
@@ -13,7 +13,9 @@ exclusive_masks resolves the overlaps, with an uncertain set where two players' 
 
 SAM 2 runs on crops around clusters of players, not on the whole frame (the module docstring says
 why); Mask R-CNN is the torchvision cross-check. The run resumes by default: frames already in the
-cache are skipped. --limit caps the frames segmented per camera (for timing a model).
+cache are skipped. --limit caps the frames segmented per camera (for timing a model). --frames-from
+segments exactly the camera frames a 05k --export-silhouettes run drew, which the silhouette ruler
+(scripts/07o) scores; the endzone's are the timeline frames plus the clip offset, off the --stride grid.
 
 Writes only P/person_masks/. Check on the PC:
   python scripts/05w_person_masks.py --play-dir P --model sam2 --stride 6 --limit 20
@@ -137,6 +139,9 @@ def main(argv=None) -> int:
     ap.add_argument("--end", type=int, default=None, help="last camera frame (inclusive)")
     ap.add_argument("--min-box-px", type=float, default=12.0,
                     help="skip boxes shorter than this (px); nothing usable is segmented below it")
+    ap.add_argument("--frames-from", type=Path, default=None,
+                    help="segment exactly the camera frames a 05k --export-silhouettes DIR holds (for 07o), "
+                         "instead of the --stride grid")
     ap.add_argument("--no-resume", action="store_true", help="re-segment frames already in the cache")
     ap.add_argument("--limit", type=int, default=0, help="segment at most this many frames per camera")
     args = ap.parse_args(argv)
@@ -144,10 +149,25 @@ def main(argv=None) -> int:
         raise SystemExit("--stride must be at least 1")
 
     play_dir = args.play_dir
+    exported = None
+    if args.frames_from is not None:
+        from nfl_gsplat.eval.silhouette import load_index
+
+        try:
+            exported = load_index(args.frames_from)["frames"]
+        except (FileNotFoundError, ValueError) as exc:
+            raise SetupError(str(exc)) from exc
     plan = {}
     for cam in args.cams:  # read every camera's boxes before loading a model: fail fast on bad input
-        plan[cam] = load_boxes(play_dir, cam, start=args.start, end=args.end, stride=args.stride,
-                               min_box_px=args.min_box_px)
+        by_frame, stats = load_boxes(play_dir, cam, start=args.start, end=args.end,
+                                     stride=1 if exported is not None else args.stride, min_box_px=args.min_box_px)
+        if exported is not None:
+            want = {int(f) for f in exported.get(cam, {})}
+            if not want:
+                raise SetupError(f"{args.frames_from} holds no {cam} frames; pass --cams with the cameras it has "
+                                 f"({sorted(exported)})")
+            by_frame = {f: v for f, v in by_frame.items() if f in want}
+        plan[cam] = (by_frame, stats)
     model = build_model(args.model, args.model_id, args.device)
     cache = MaskCache(play_dir, model.name)
     print(f"mask model {model.name} on {args.device}; cache {cache.root}")

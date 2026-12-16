@@ -140,6 +140,10 @@ def build_parser() -> argparse.ArgumentParser:
                          "(x along the field, y across, z up)")
     ap.add_argument("--export-joints", type=Path, default=None,
                     help="write every drawn body's 22 world joints per frame (JSON) for the interactive viewer")
+    ap.add_argument("--export-silhouettes", type=Path, default=None,
+                    help="write every drawn body's visible silhouette in each solved broadcast camera "
+                         "(z-buffered against the other drawn bodies) to DIR for the silhouette ruler "
+                         "(scripts/07o); use with --no-render, or --no-resume when rendering")
     ap.add_argument("--no-render", action="store_true",
                     help="build the bodies (poses, gait, throw, catch, carry, fall) but do not rasterise: for --export-joints")
     ap.add_argument("--body-batch", type=int, default=64,
@@ -547,6 +551,11 @@ def main(argv=None) -> None:
             shell = hm.HELMET_RGB.get(team, hm.DEFAULT_HELMET_RGB)
             verts, colour = hm.wear_helmet(verts, colour, head, shell)
             verts, colour = hm.wear_facemask(verts, colour, head, face, hm.FACEMASK_RGB.get(team, hm.DEFAULT_FACEMASK_RGB))
+        if sil_verts is not None:                 # --export-silhouettes: the mesh as drawn, pads and helmet on
+            if sil_verts and int(f) not in sil_verts:
+                flush_silhouettes()               # the previous frame is complete
+            sil_verts.setdefault(int(f), {})[int(s.pid)] = np.asarray(verts, np.float64)
+            sil_teams[int(s.pid)] = team
         body = lit(tune(mesh_to_gaussians(verts, faces, colour=colour)))   # --linear, then --shade's key light
         if args.uniforms and s.pid in decal_of:
             decal, num_rgb = decal_of[s.pid]
@@ -554,6 +563,37 @@ def main(argv=None) -> None:
             if dec is not None:
                 return merge([body, dec])
         return body
+
+    # --export-silhouettes: body_batch holds each drawn body's final vertices per frame; when it moves on to
+    # the next frame (and after the loop) the held frame's bodies are z-buffered in every camera solved on
+    # it and written for the silhouette ruler (eval.silhouette, scripts/07o)
+    sil_verts: dict | None = None
+    sil_teams: dict = {}
+    if args.export_silhouettes:
+        if args.resume and not args.no_render:
+            raise SystemExit("--export-silhouettes needs every frame posed: add --no-resume, or use --no-render")
+        args.resume = False                       # nothing is rendered, so there is nothing to resume from
+        from nfl_gsplat.eval import silhouette as _sil
+        from nfl_gsplat.render.play_timeline import clip_offset as _clip_offset_s
+
+        sil_verts = {}
+        sil_export = _sil.SilhouetteExport(args.export_silhouettes)
+        sil_off = {"sideline": 0, "endzone": int(_clip_offset_s(P))}
+
+    def flush_silhouettes():
+        """Each held frame's drawn bodies in every camera solved on it (endzone camera frame = frame + clip
+        offset), written to the export and dropped."""
+        for sf in sorted(sil_verts):
+            meshes = {p_: (v_, faces) for p_, v_ in sil_verts.pop(sf).items()}
+            for cam_name, trk in tracks.items():
+                fc = sf + sil_off.get(cam_name, 0)
+                if fc < 0 or fc >= len(trk.conf) or trk.conf[fc] <= 0:
+                    continue
+                intr_, pose_ = trk.at(fc)
+                shape_ = (int(getattr(trk, "height", 1080)), int(getattr(trk, "width", 1920)))
+                drawn_ = _sil.drawn_silhouettes(meshes, np.asarray(intr_.K(), float), np.asarray(pose_.R, float),
+                                                np.asarray(pose_.t, float).ravel(), shape_)
+                sil_export.write(cam_name, fc, sf, drawn_, shape_)
 
     ball = {}
     hold_w: dict = {}            # (pid, frame) -> carry-pose weight for the ball's holder
@@ -795,6 +835,11 @@ def main(argv=None) -> None:
         args.export_joints.write_text(json.dumps(doc, separators=(",", ":")), encoding="utf-8")
         print(f"exported joints: {sum(len(v) for v in export.values())} body-frames on {len(export)} frames, "
               f"{len(ball_out)} ball frames -> {args.export_joints}")
+    if sil_verts is not None:
+        flush_silhouettes()
+        idx_path = sil_export.finish(teams=sil_teams, members={}, offsets=sil_off)
+        n_sil = sum(len(v) for v in sil_export.index["frames"].values())
+        print(f"exported silhouettes: {n_sil} camera frames -> {idx_path.parent}")
     if args.no_render:
         return
     if stale_views:
