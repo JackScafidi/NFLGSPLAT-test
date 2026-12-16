@@ -512,6 +512,10 @@ def main() -> None:
         return tune(mesh_to_gaussians(verts, bfaces, colour=colours))
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
+    # The field (~0.4M Gaussians) does not move: upload it once and join each frame's bodies to it on the
+    # device, instead of concatenating it with them in numpy and uploading it again every frame.
+    field_sp = None if args.no_render else st.SceneParams.from_batch(field, device=args.device)
+    backdrop = {}                                     # the sky for a camera already drawn (a still camera)
     t0 = time.time()
     written = []
     for i, f in enumerate(frames):
@@ -524,8 +528,9 @@ def main() -> None:
             for s in states:
                 body_batch(s, f)                          # fills the export and the holder's hands
             continue
-        scene = merge([field] + [body_batch(s, f) for s in states] + ([ball_batch(f)] if f in ball else []))
-        sp = st.SceneParams.from_batch(scene, device=args.device)
+        movers = [body_batch(s, f) for s in states] + ([ball_batch(f)] if f in ball else [])
+        sp = (st.SceneParams.cat([field_sp, st.SceneParams.from_batch(merge(movers), device=args.device)])
+              if movers else field_sp)
         if path is not None and f in path:
             R_v, t_v = look_at(*path[f])
         if view_track is not None:
@@ -534,7 +539,13 @@ def main() -> None:
             if args.sky:
                 from nfl_gsplat.render import sky as _sky
 
-                bg = torch.from_numpy(_sky.backdrop(np.asarray(K_v, float), np.asarray(R_v, float), np.asarray(t_v, float), args.width, args.height))
+                cam = tuple(np.asarray(m, float).tobytes() for m in (K_v, R_v, t_v))
+                if cam not in backdrop:
+                    backdrop.clear()
+                    backdrop[cam] = torch.from_numpy(_sky.backdrop(
+                        np.asarray(K_v, float), np.asarray(R_v, float), np.asarray(t_v, float),
+                        args.width, args.height)).to(args.device)
+                bg = backdrop[cam]
             else:
                 bg = (0.06, 0.06, 0.08)
             img = st.render(sp, K_v, R_v, t_v, crop=(0, 0, args.width, args.height), background=bg)

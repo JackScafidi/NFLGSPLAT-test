@@ -113,3 +113,16 @@ def test_colour_survives_the_sh_encoding(tmp_path):
 def test_absurd_resolution_fails_loud():
     with pytest.raises(SetupError, match="coarser"):
         render_field_texture(0.0005)
+
+
+def test_yard_numerals_blend_into_the_turf_without_a_dark_edge():
+    """Every numeral pixel is the turf under it moved toward the paint: the
+    anti-aliased edge was pasted as paint-over-black, a dark halo round each."""
+    from nfl_gsplat.field.procedural_field import render_field_texture
+
+    plain = render_field_texture(0.12, numbers=False, mow_stripes=False).astype(int)
+    img = render_field_texture(0.12, numbers=True, mow_stripes=False).astype(int)
+    changed = np.any(img != plain, axis=2)
+    assert changed.sum() > 1000                                   # the numerals are there
+    turf, new = plain[changed], img[changed]
+    assert np.all(new >= turf - 1), int((turf - new).max())      # the paint is lighter than turf in every channel

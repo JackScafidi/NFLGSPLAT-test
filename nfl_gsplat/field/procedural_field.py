@@ -176,19 +176,25 @@ def _draw_numbers(img, res_m, extent, colour):
         label = f"{yards}"
         for sign in (-1.0, 1.0):
             y_centre = sign * 0.5 * (NUMBER_BOTTOM_Y_M + NUMBER_TOP_Y_M)
-            canvas = np.zeros_like(img)
+            # Coverage, not colour: the anti-aliased edge is a fraction of
+            # paint over the turf. Copying an anti-aliased colour canvas onto
+            # the field instead pasted its dark (paint x coverage over black)
+            # edge pixels in, a dark halo round every numeral.
+            cover = np.zeros(img.shape[:2], np.uint8)
             (tw, th), _ = cv2.getTextSize(label, font, scale, thickness)
             col, row = _to_px(x, y_centre, res_m, extent)
             org = (int(round(col - tw / 2)), int(round(row + th / 2)))
-            cv2.putText(canvas, label, org, font, scale, colour, thickness,
-                        cv2.LINE_AA)
+            cv2.putText(cover, label, org, font, scale, 255, thickness, cv2.LINE_AA)
             # Numerals face the nearer sideline: the row at -Y reads upright
             # from that side, so it is rotated 180 relative to the +Y row.
             if sign < 0:
                 mat = cv2.getRotationMatrix2D((float(col), float(row)), 180.0, 1.0)
-                canvas = cv2.warpAffine(canvas, mat, (img.shape[1], img.shape[0]))
-            mask = canvas.any(axis=2)
-            img[mask] = canvas[mask]
+                cover = cv2.warpAffine(cover, mat, (img.shape[1], img.shape[0]))
+            ys, xs = np.nonzero(cover)
+            if ys.size:
+                a = cover[ys, xs, None].astype(np.float32) / 255.0
+                mixed = img[ys, xs].astype(np.float32) * (1.0 - a) + np.asarray(colour, np.float32) * a
+                img[ys, xs] = np.clip(np.rint(mixed), 0, 255).astype(img.dtype)
 
 
 def texture_to_gaussians(texture: np.ndarray, res_m: float, *,
