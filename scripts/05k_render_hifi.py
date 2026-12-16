@@ -8,8 +8,8 @@ Replaces the world-mode preview for the deliverable. Per frame:
              fused refit / the single-view pose / the play's median stance,
              SLERP-interpolated to every frame, tilt clamped to 35 degrees
   bodies     SMPL-X forward per player, feet on the turf under the pelvis
-  look       fitted appearance (05i) where a player has one, else the team
-             colour; the procedural field in the rule-book frame
+  look       the team colour, or its kit by region (--uniforms); the procedural
+             field in the rule-book frame
   render     compositing.splat_torch on the GPU, the whole scene, 1920x1080,
              sparse front-to-back compositing (no CUDA toolkit needed)
   output     PNG per rendered frame and an mp4 at the source rate / stride
@@ -78,7 +78,6 @@ def main() -> None:
     ap.add_argument("--poses-refit", type=Path, default=None)
     ap.add_argument("--poses-sideline", type=Path, default=None)
     ap.add_argument("--identity", type=Path, default=None)
-    ap.add_argument("--appearance", type=Path, default=None, help="05i directory")
     ap.add_argument("--body-models", type=Path, default=settings.get().body_models)
     ap.add_argument("--width", type=int, default=1920)
     ap.add_argument("--height", type=int, default=1080)
@@ -125,8 +124,7 @@ def main() -> None:
                     help="render from that broadcast camera's own solved pose per frame (cameras.npz), K scaled to "
                          "--width/--height: the render then overlays the footage frame for frame")
     ap.add_argument("--uniforms", action="store_true",
-                    help="every body wears its team's synthetic kit by region (render.uniform); the "
-                         "fitted textures are ignored")
+                    help="every body wears its team's synthetic kit by region (render.uniform)")
     ap.add_argument("--team-by-colour", action="store_true",
                     help="teams from <play-dir>/team_by_colour.json (08f) instead of identity; "
                          "numbers only where identity's team agrees")
@@ -194,13 +192,6 @@ def main() -> None:
         else:
             # 08f refuses when the colours are not bimodal; identity's teams stand.
             print(f"teams by colour: {tbc_path.name} absent (08f refused or not run); identity teams kept")
-    fitted: dict[int, dict] = {}
-    app_dir = args.appearance or (P / "appearance")
-    if app_dir.exists():
-        for path in app_dir.glob("appearance_*.npz"):
-            z = np.load(path)
-            fitted[int(path.stem.split("_")[1])] = {k: np.asarray(z[k], np.float32)
-                                                    for k in ("colour", "log_scale_mult", "opacity_logit")}
 
     tl, tracks, df, frames_all, poses = load_play_timeline(
         P, model, poses_refit=args.poses_refit, poses_sideline=args.poses_sideline,
@@ -270,20 +261,9 @@ def main() -> None:
         print(f"clip starts at frame {start} ({n0 - len(frames)} of {n0} rendered frames before it left out)")
     if args.limit:
         frames = frames[: args.limit]
-    # An id without a fit (a short fragment) wears its team's mean fitted
-    # texture, not a flat colour: at a track break the body then keeps its
-    # shading and skin instead of flipping to a paint-bucket player.
-    team_texture: dict[str, np.ndarray] = {}
-    for team in {t for t in team_of.values() if t}:
-        members_ = [fitted[p]["colour"] for p in fitted if team_of.get(p) == team]
-        if len(members_) >= 3:
-            team_texture[team] = np.mean(np.stack(members_), axis=0).astype(np.float32)
-    if team_texture:
-        print("team mean textures for " + ", ".join(
-            f"{t} ({sum(1 for p in fitted if team_of.get(p) == t)} fits)" for t in sorted(team_texture)))
     print(f"timeline: {len(frames_all)} frames, {len(poses)} posed players, "
           f"{tl.n_default} default-posed, {tl.n_clamped} tilt-clamped states; "
-          f"appearance for {len(fitted)} players, teams for {len(team_of)}")
+          f"teams for {len(team_of)}")
 
     # Field once; virtual camera on the players' centroid over the play.
     if args.field_texture is not None:
@@ -418,12 +398,6 @@ def main() -> None:
             hands_at[f] = ball_between_hands(joints, tlm.yaw_of(s.global_orient))
         elif th is None and ca is None and w >= 0.5:
             hands_at[f] = ball_between_hands(joints, tlm.yaw_of(s.global_orient))
-        # Fitted COLOUR only: the fit's scale and opacity were tuned to blurry
-        # 140-px crops and read as translucent bodies at this distance; the
-        # colours were the acceptance-tested part.
-        # A stitched player wears the texture fitted to any of its member ids.
-        owner = next((m for m in tl.members.get(s.pid, [s.pid]) if m in fitted),
-                     s.pid if s.pid in fitted else None)
         team = next((team_of[m] for m in tl.members.get(s.pid, [s.pid]) if m in team_of),
                     team_of.get(s.pid, ""))
         if export is not None:
@@ -431,10 +405,8 @@ def main() -> None:
             export_ids[int(s.pid)] = team
         if args.uniforms:
             colour = kit_colours.get(team, kit_colours[""])
-        elif owner is not None:
-            colour = fitted[owner]["colour"]
         else:
-            colour = team_texture.get(team, TEAM_RGB.get(team, BODY_RGB))
+            colour = TEAM_RGB.get(team, BODY_RGB)
         if args.pads:
             verts = hm.wear_pads(verts, pads)
         if args.helmets:

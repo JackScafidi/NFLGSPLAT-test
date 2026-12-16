@@ -38,15 +38,13 @@
 #   refit_mono scripts/05p one-view bodies refit to the sideline keypoints -> poses_refit.json (+ _fused.json kept)
 #   refit_ez  scripts/05r bodies only the endzone sees, refit to its keypoints (snap to the play's end, after
 #             play_end; REFIT_EZ=0 skips)                                   -> poses_refit.json
-#   fit       scripts/05i (appearance fit from the footage) -- OPT-IN, FIT=1: the hi-fi render
-#             wears synthetic uniforms (render.uniform); fitted textures measured no better
 #   field     scripts/05l footage warped onto the ground plane        -> <play-dir>/field_texture.npz (+PNG in diag)
 #   teams     scripts/08f team per id from torso colour (bimodal only) -> <play-dir>/team_by_colour.json
 #   play_end  scripts/08x when the play is dead (the carrier stops)   -> <play-dir>/play_end.json
 #   measure   scripts/07l plausibility rulers on the timeline 05k draws -> $DIAG/<play>_latest_plausibility.json
 #             (steps, root + joint jitter, census; CPU, ~3 min; re-run every time, never marked done)
 #   hifi      scripts/05k 1080p GPU render on the footage field        -> <play-dir>/render_hifi/
-#   render    scripts/05d world mode, fitted appearance -- OPT-IN, RENDER_ABS=1 (11 min of GPU
+#   render    scripts/05d world mode, footage colours -- OPT-IN, RENDER_ABS=1 (11 min of GPU
 #             per run for a render nobody looks at; the hi-fi render is the deliverable)
 #
 # Environments: nflgsplat for calibration/identity, smplx312 for pose/fuse/refit/render
@@ -128,7 +126,7 @@ if ! done_ export; then
   RECON="$P/recon.npz"; [ -f "$RECON" ] || RECON="$DIAG/all22_reconstruction.npz"
   "$PYN" scripts/08b_export_play_dir.py --recon "$RECON" --root "$ROOT" --sideline "$SIDE" --endzone "$END" --out "$P" \
      2>&1 | grep -v "Warning\|warn" | grep -E "cameras:|linked|tracks.parquet" || fail export
-  # Every later stage reads the clips from the play-dir (05l, 08e, 05c, 05i,
+  # Every later stage reads the clips from the play-dir (05l, 08e, 05c,
   # 05m ...); plays 1 and 2 got theirs by hand on 2026-09-02 and play 4 stopped
   # at refine reading an absent file (grid NaN on every frame, 2026-09-05).
   [ -f "$P/sideline.mp4" ] || cp "$ROOT/$SIDE" "$P/sideline.mp4"
@@ -418,13 +416,6 @@ if ! done_ refit_mono; then
   mark refit_mono
 fi
 
-if [ "${FIT:-0}" = "1" ] && ! done_ fit; then
-  log "appearance fit to the footage (05i; held-out L1 against the median texture)"
-  "$PYS" scripts/05i_fit_appearance.py --play-dir "$P" --poses "$P/poses_refit.json" --out-dir "$P/appearance" \
-     2>&1 | grep -v "Warning\|warn\|nanmedian\|med = " | grep -E "bodies|gain|saved|Error" || fail fit
-  mark fit
-fi
-
 if ! done_ teams; then
   log "team per id from torso colour where bimodal (08f; refuses otherwise, identity teams stand)"
   "$PYN" scripts/08f_team_by_colour.py --play-dir "$P" --red "$RED" --white "$WHITE" 2>&1 | grep -v "Warning\|warn" | grep -E "split|refusing|wrote|Error" || true
@@ -469,7 +460,7 @@ if ! done_ hifi; then
   # GAIT=0 draws the fitted legs (they skate: planted 1 % of moving frames); the default synthesises a
   # running gait for moving bodies (render.gait; planted 21 %, v51/v52 on play 1, 2026-09-17).
   GAIT_FLAG=""; [ "${GAIT:-1}" != "0" ] && GAIT_FLAG="--gait"
-  "$PYS" scripts/05k_render_hifi.py --play-dir "$P" --out-dir "$P/render_hifi" --appearance "$P/appearance"      --field-texture "$P/field_texture.npz" --uniforms --numbers --helmets --follow --eye-offset 2 -26 10 --fov 50 $GAIT_FLAG 2>&1 | grep -v "Warning\|warn" | grep -E "timeline:|field from|wrote|mispaired|roster heights|left out|beyond|Error" || fail hifi
+  "$PYS" scripts/05k_render_hifi.py --play-dir "$P" --out-dir "$P/render_hifi" --field-texture "$P/field_texture.npz" --uniforms --numbers --helmets --follow --eye-offset 2 -26 10 --fov 50 $GAIT_FLAG 2>&1 | grep -v "Warning\|warn" | grep -E "timeline:|field from|wrote|mispaired|roster heights|left out|beyond|Error" || fail hifi
   # A 720p encode next to the diagnostics, so a play's result is a file to look at.
   FFBIN="$("$PYS" -c "import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())")"
   if [ -f "$P/render_hifi/play.mp4" ]; then
@@ -480,10 +471,9 @@ if ! done_ hifi; then
 fi
 
 if [ "${RENDER_ABS:-0}" = "1" ] && ! done_ render; then
-  log "render, world mode with the fitted appearance (05d)"
+  log "render, world mode (05d)"
   "$PYS" scripts/05d_render_play.py --play-dir "$P" --poses "$P/poses_refit.json" --identity "$P/identity_resolved.pkl" \
-     --fitted-appearance "$P/appearance" \
-     --out-dir "$P/render_abs" 2>&1 | grep -v "Warning\|shape fit\|lb (beta" | grep -E "camera fixed|wrote|tracks survive|fitted appearance" || fail render
+     --out-dir "$P/render_abs" 2>&1 | grep -v "Warning\|shape fit\|lb (beta" | grep -E "camera fixed|wrote|tracks survive" || fail render
   mark render
 fi
 

@@ -1,8 +1,9 @@
 # Design: photometric appearance for the avatar twin (M8)
 
-Status: design, 2026-09-03. Not built. The last large unbuilt piece of the
-pipeline; everything upstream (cameras in the field frame, fused SMPL-X bodies,
-per-vertex Gaussians with footage colours) exists and runs end to end.
+Status: design, 2026-09-03. Built (05i, compositing.fit_appearance), measured
+(gain over the plain median about zero, 2026-09-04: [finding](Findings/pipeline-and-versions/2026-09-05-play-2s-right-edge-appearance-joints-from-geometry-exclusions.md))
+and removed from the code on 2026-12-16; the render wears synthetic uniforms
+(render.uniform).
 
 ## What exists, and what it is not
 
