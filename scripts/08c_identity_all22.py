@@ -39,13 +39,14 @@ from nfl_gsplat.identity.merge_cameras import PlayerIdentity
 from nfl_gsplat import settings
 
 
-ROW_KEY = ["cam", "frame", "track_id"]
+# the box too: 08i gives one id to two overlapping tracks of a camera, so (cam, frame, track_id) repeats
+ROW_KEY = ["cam", "frame", "track_id", "bbox_x1", "bbox_y1", "bbox_x2", "bbox_y2"]
 OCR_COLUMNS = ("jersey_number_ocr", "jersey_votes_win", "jersey_votes_total", "player_uid")
 
 
 def join_cached_ocr(tracks: pd.DataFrame, cache: pd.DataFrame) -> pd.DataFrame:
     """tracks.parquet's rows (its ids as they are now) with the cached OCR columns of
-    tracks_identity.parquet joined on (cam, frame, track_id). 08s relabels ``global_player_id`` and
+    tracks_identity.parquet joined on (cam, frame, track_id, box). 08s relabels ``global_player_id`` and
     leaves ``track_id``, so that key is the one both tables still share after it."""
     if "global_player_id" not in tracks:
         raise SetupError("tracks.parquet has no global_player_id column; re-export it (scripts/08b)")
@@ -57,17 +58,17 @@ def join_cached_ocr(tracks: pd.DataFrame, cache: pd.DataFrame) -> pd.DataFrame:
         raise SetupError("tracks_identity.parquet carries no OCR (jersey_number_ocr); "
                          "re-run 08c without --from-cache")
     cols = [c for c in OCR_COLUMNS if c in cache]
-    src = cache[ROW_KEY + cols]
+    src = cache[ROW_KEY + cols].drop_duplicates()
     dup = src.duplicated(ROW_KEY)
     if dup.any():
-        raise SetupError(f"tracks_identity.parquet holds {int(dup.sum())} repeated (cam, frame, track_id) rows, "
+        raise SetupError(f"tracks_identity.parquet holds {int(dup.sum())} boxes with two different OCR readings, "
                          "so its OCR cannot be carried to tracks.parquet; re-run 08c without --from-cache")
     cur = tracks[tracks["track_id"] >= 0].drop(columns=[c for c in cols if c in tracks]).reset_index(drop=True)
     out = cur.merge(src, on=ROW_KEY, how="left", indicator=True)
     lost = out["_merge"] != "both"
     if lost.any():
         raise SetupError(f"{int(lost.sum())} rows of tracks.parquet have no row in tracks_identity.parquet on "
-                         "(cam, frame, track_id), so no cached OCR to name them by; re-run 08c without "
+                         "(cam, frame, track_id, box), so no cached OCR to name them by; re-run 08c without "
                          "--from-cache to read them")
     return out.drop(columns="_merge")
 

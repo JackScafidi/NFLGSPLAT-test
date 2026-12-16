@@ -101,3 +101,16 @@ def test_jersey_votes_json_evidence_follows_the_rows_to_their_global_id(tmp_path
     merged = _run(play, monkeypatch)
     assert merged[7].player == "KC Fifteen"
     assert merged[20].player == "P20"
+
+
+def test_from_cache_keeps_both_boxes_of_an_overlapping_continuation(tmp_path, monkeypatch):
+    # 08i gives one id to two tracks of a camera that overlap (a tracker re-acquiring a body while the
+    # old track's tail still runs), so (cam, frame, track_id) repeats; only the box tells the rows apart
+    play = _play(tmp_path)
+    for name in ("tracks.parquet", "tracks_identity.parquet"):
+        t = pd.read_parquet(play / name)
+        tail = t[(t["cam"] == "sideline") & (t["frame"] >= 5)].assign(bbox_x1=100.0, bbox_x2=110.0)
+        pd.concat([t, tail], ignore_index=True).to_parquet(play / name, index=False)
+    merged = _run(play, monkeypatch)
+    assert merged[7].player == "KC Fifteen"
+    assert len(pd.read_parquet(play / "tracks_identity.parquet")) == 35
