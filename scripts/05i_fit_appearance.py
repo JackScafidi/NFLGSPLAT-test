@@ -289,7 +289,9 @@ def main() -> None:
             for cam in cams:
                 tr = tracks_cam[cam]
                 fc = f + cam_shift.get(cam, 0)          # the camera's own frame
-                if (cam in cam_shift and fc >= len(tr.conf)) or tr.conf[fc] <= 0:
+                # a shifted frame can fall before the clip (play 1's offset is -15): a negative index
+                # would silently read the END of the camera track and the video
+                if (cam in cam_shift and not 0 <= fc < len(tr.conf)) or tr.conf[fc] <= 0:
                     continue
                 intr, pose = tr.at(fc)
                 K, R, t = intr.K(), pose.R, pose.t
