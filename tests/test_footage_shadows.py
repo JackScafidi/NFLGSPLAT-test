@@ -440,3 +440,22 @@ def test_05l_writes_the_filled_texture_and_the_shadow_lobes(tmp_path, monkeypatc
     assert res == RES and tex.shape == field.shape
     rc = _texel(*_offset(-0.5, 1.0))                         # under the still player all play
     assert np.abs(tex[rc].astype(float) - field[rc].astype(float)).max() < 10.0, tex[rc]
+
+
+def test_fill_box_gaps_holds_a_track_across_missed_detections():
+    import pandas as pd
+
+    rows = []
+    for f in [0, 1, 2, 10, 11, 60]:                       # missed 3..9 (gap 8), then 12..59 (gap 49)
+        rows.append({"frame": f, "cam": "sideline", "track_id": 4, "global_player_id": 7,
+                     "bbox_x1": 10.0 + f, "bbox_y1": 20.0, "bbox_x2": 30.0 + f, "bbox_y2": 80.0, "conf": 0.9})
+    rows.append({"frame": 5, "cam": "sideline", "track_id": -1, "global_player_id": -1,
+                 "bbox_x1": 0.0, "bbox_y1": 0.0, "bbox_x2": 1.0, "bbox_y2": 1.0, "conf": 0.3})
+    df = pd.DataFrame(rows)
+    out = ft.fill_box_gaps(df, max_gap=32)
+    added = out[out["conf"].isna()]
+    assert sorted(added["frame"]) == list(range(3, 10))   # the short gap only; the 49-frame one is left
+    r = added[added["frame"] == 6].iloc[0]
+    assert abs(r["bbox_x1"] - 16.0) < 1e-9 and abs(r["bbox_x2"] - 36.0) < 1e-9
+    assert len(ft.fill_box_gaps(df, max_gap=0)) == len(df)
+    assert (out["cam"] == "sideline").all()

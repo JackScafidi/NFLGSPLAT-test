@@ -206,6 +206,52 @@ def warp_frame(image, K, R, t, *, res_m: float, extent=None, min_px2: float = MI
     return warped, valid
 
 
+BOX_GAP_FRAMES: int = 32      # video frames (~1 s) a track's box is held across a missed detection
+
+
+def fill_box_gaps(df, *, max_gap: int = BOX_GAP_FRAMES):
+    """``df`` (tracks.parquet rows) plus a linearly interpolated box for every
+    video frame a track skips, when the gap is at most ``max_gap`` frames.
+
+    A set lineman whose detection drops out on a few sampled frames is
+    otherwise unmasked exactly there, and if that happens on half his
+    frames the estimate takes him. The track says he was there; the box
+    between its two observations is where. Rows are keyed by camera and
+    ``global_player_id`` (``track_id`` where that is -1); unlinked
+    re-detections (both -1) are left as they are. New rows carry
+    ``conf = NaN`` so nothing downstream mistakes them for detections."""
+    import pandas as pd
+
+    cols = ["bbox_x1", "bbox_y1", "bbox_x2", "bbox_y2"]
+    if max_gap <= 1 or not len(df):
+        return df
+    if "global_player_id" not in df and "track_id" not in df:
+        _LOG.warning("tracks have neither global_player_id nor track_id: no box gaps held")
+        return df
+    none = np.full(len(df), -1, np.int64)
+    gid = df["global_player_id"].to_numpy(np.int64) if "global_player_id" in df else none
+    tid = df["track_id"].to_numpy(np.int64) if "track_id" in df else none
+    key = np.where(gid >= 0, gid, -1 - tid)                       # disjoint from player ids
+    linked = (gid >= 0) | (tid >= 0)
+    work = df.loc[linked, ["cam", "frame"] + cols].assign(_key=key[linked])
+    extra = []
+    for (cam, _k), g in work.groupby(["cam", "_key"], sort=False):
+        g = g.groupby("frame", as_index=False)[cols].mean().sort_values("frame")
+        fr = g["frame"].to_numpy(np.int64)
+        gaps = np.diff(fr)
+        for i in np.flatnonzero((gaps > 1) & (gaps <= max_gap)):
+            f0, f1 = fr[i], fr[i + 1]
+            mid = np.arange(f0 + 1, f1)
+            w = ((mid - f0) / (f1 - f0))[:, None]
+            b = (1 - w) * g[cols].to_numpy()[i] + w * g[cols].to_numpy()[i + 1]
+            extra.append(pd.DataFrame({"cam": cam, "frame": mid, **{c: b[:, j] for j, c in enumerate(cols)}}))
+    if not extra:
+        return df
+    add = pd.concat(extra, ignore_index=True)
+    add["conf"] = np.nan
+    return pd.concat([df, add], ignore_index=True)
+
+
 def foot_points(boxes, K, R, t) -> np.ndarray:
     """``[N, 2]`` ground ``(x, y)`` of each box's bottom centre, through the
     inverse ground homography; NaN where the ray misses the ground in front

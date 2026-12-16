@@ -39,6 +39,9 @@ def main() -> None:
     ap.add_argument("--min-px2", type=float, default=None)
     ap.add_argument("--shadow-radius-m", type=float, default=None,
                     help="disc masked around every foot point (default footage_texture.SHADOW_RADIUS_M); 0 = none")
+    ap.add_argument("--box-gap-frames", type=int, default=None,
+                    help="hold a track's box across missed detections up to this many video frames "
+                         "(default footage_texture.BOX_GAP_FRAMES, ~1 s); 0 = only the detected boxes")
     ap.add_argument("--no-shadow-template", action="store_true",
                     help="mask only the disc, not the shadow lobes measured around the feet")
     ap.add_argument("--fill-max-m", type=float, default=None,
@@ -74,6 +77,9 @@ def main() -> None:
         import pandas as pd
 
         df = pd.read_parquet(P / "tracks.parquet")
+        n_rows = len(df)
+        df = ft.fill_box_gaps(df, max_gap=ft.BOX_GAP_FRAMES if args.box_gap_frames is None else args.box_gap_frames)
+        print(f"track gaps: {len(df) - n_rows} boxes interpolated where a track's detection dropped out")
         boxes = {c: {int(f): g[["bbox_x1", "bbox_y1", "bbox_x2", "bbox_y2"]].to_numpy().tolist()
                      for f, g in dv.groupby("frame")}
                  for c, dv in df.groupby("cam")}
