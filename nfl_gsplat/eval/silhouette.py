@@ -334,8 +334,16 @@ def score(export_root, film_cache, *, cams=("sideline", "endzone"), ref_cache=No
             got = read_drawn(export_root, cam, cf)
             if got is None:
                 continue
-            _f, _shape, bodies = got
+            _f, shape, bodies = got
+            if tuple(shape) != tuple(film.shape):
+                raise ValueError(f"{cam} frame {cf}: the silhouettes were drawn at {tuple(shape)} (cameras.npz) but "
+                                 f"the film masks are {tuple(film.shape)} (the video): the two would be compared "
+                                 "pixel for pixel at different scales. Re-solve the cameras on this video or "
+                                 "re-run 05w on the video the cameras were solved on.")
             ref = ref_cache.read(cam, cf) if ref_cache is not None else None
+            if ref is not None and tuple(ref.shape) != tuple(film.shape):
+                raise ValueError(f"{cam} frame {cf}: reference masks are {tuple(ref.shape)}, film masks "
+                                 f"{tuple(film.shape)}; run both mask models on the same video")
             drawn_ids = set()
             for pid, body in bodies.items():
                 ids = members.get(pid, [pid])

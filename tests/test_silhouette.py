@@ -200,6 +200,19 @@ def test_export_round_trip_and_end_to_end_scores(tmp_path, scene):
     json.dumps(s)
 
 
+def test_masks_at_another_resolution_than_the_drawn_frame_are_refused(tmp_path, scene):
+    *_, d = scene
+    exp = sil.SilhouetteExport(tmp_path / "sil")
+    exp.write("sideline", 5, 5, d, (H, W))
+    exp.finish(teams={}, members={}, offsets={"sideline": 0})
+    film = film_from(d, frame=5)
+    film.shape = (H // 2, W // 2)                   # the video was a smaller cut than the solved cameras
+    cache = MaskCache(tmp_path / "play", "test")
+    cache.write(film)
+    with pytest.raises(ValueError, match="different scales"):
+        sil.score(tmp_path / "sil", cache, cams=("sideline",))
+
+
 def test_missing_or_stale_exports_fail_loudly(tmp_path):
     with pytest.raises(FileNotFoundError, match="--export-silhouettes"):
         sil.load_index(tmp_path)
