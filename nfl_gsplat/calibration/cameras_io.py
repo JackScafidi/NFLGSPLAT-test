@@ -8,12 +8,14 @@ frame). Produced by scripts/02_autocalibrate.py (or the manual 02b fallback); co
 """
 from __future__ import annotations
 
+import io
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 
 from nfl_gsplat.errors import SetupError
+from nfl_gsplat.utils.io import atomic_write_bytes
 from nfl_gsplat.utils.geometry import CameraIntrinsics, CameraPose
 
 
@@ -41,7 +43,12 @@ class CameraTrack:
 
 
 def write_camera_track(path: Path | str, tracks: dict[str, CameraTrack], *, fps: float) -> Path:
-    """Write all cameras to a single cameras.npz."""
+    """Write all cameras to a single cameras.npz, atomically.
+
+    The archive is built in memory and renamed over ``path`` in one step, so a crash or a
+    full disk part-way leaves the previous cameras.npz whole: every 3D stage reads this
+    file, and the refit stages (05r, 08d, 09i) rewrite it in place. The bytes are the same
+    ``np.savez`` archive as before."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     arrays: dict[str, np.ndarray] = {
@@ -54,7 +61,9 @@ def write_camera_track(path: Path | str, tracks: dict[str, CameraTrack], *, fps:
         arrays[f"{cam}_t"] = tr.t.astype(np.float64)
         arrays[f"{cam}_conf"] = tr.conf.astype(np.float64)
         arrays[f"{cam}_wh"] = np.array([tr.width, tr.height], dtype=np.int64)
-    np.savez(path, **arrays)
+    buf = io.BytesIO()
+    np.savez(buf, **arrays)
+    atomic_write_bytes(path, buf.getvalue())
     return path
 
 
@@ -67,15 +76,16 @@ def load_camera_track(path: Path | str) -> dict[str, CameraTrack]:
             "(scripts/02_calibrate_cameras.py --play-dir <dir> --annotate) then run "
             "scripts/02b_track_calibration.py --play-dir <dir>. See SETUP.md §3."
         )
-    d = np.load(path, allow_pickle=False)
-    cams = [str(c) for c in d["cams"]]
+    # Closed on return: an NpzFile left to the garbage collector keeps the file open, and on
+    # Windows an open handle makes the atomic rename in write_camera_track fail.
     out: dict[str, CameraTrack] = {}
-    for cam in cams:
-        wh = d[f"{cam}_wh"]
-        out[cam] = CameraTrack(
-            K=d[f"{cam}_K"], R=d[f"{cam}_R"], t=d[f"{cam}_t"], conf=d[f"{cam}_conf"],
-            width=int(wh[0]), height=int(wh[1]),
-        )
+    with np.load(path, allow_pickle=False) as d:
+        for cam in (str(c) for c in d["cams"]):
+            wh = d[f"{cam}_wh"]
+            out[cam] = CameraTrack(
+                K=d[f"{cam}_K"], R=d[f"{cam}_R"], t=d[f"{cam}_t"], conf=d[f"{cam}_conf"],
+                width=int(wh[0]), height=int(wh[1]),
+            )
     if not out:
         raise SetupError(f"{path}: no cameras found.")
     return out
