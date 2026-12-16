@@ -36,3 +36,14 @@ def test_the_pipeline_default_path_keeps_the_play_dir_backup(tmp_path):
         refit_mono.base_cache(None, None, tmp_path, has_mono=True)
     backup.write_bytes(b"x")
     assert refit_mono.base_cache(None, None, tmp_path, has_mono=True) == backup
+
+
+def test_the_torso_box_is_on_unless_turned_off():
+    # Mono2DConfig.hard_torso is the measured default (v49); a store_true flag defaulting to False
+    # used to override it on every run that did not pass --hard-torso, pipeline_play.sh included.
+    from nfl_gsplat.pose.fit_mono2d import Mono2DConfig
+
+    ap = refit_mono.build_parser()
+    assert ap.parse_args(["--play-dir", "p"]).hard_torso is Mono2DConfig.hard_torso is True
+    assert ap.parse_args(["--play-dir", "p", "--hard-torso"]).hard_torso is True
+    assert ap.parse_args(["--play-dir", "p", "--no-hard-torso"]).hard_torso is False

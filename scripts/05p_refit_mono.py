@@ -460,9 +460,7 @@ ANCHOR_MAX_MISS_M = 0.3
 TWO_VIEW_PX_MAX = 40.0
 
 
-def main() -> None:
-    from scipy.spatial.transform import Rotation
-
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--play-dir", required=True, type=Path)
     ap.add_argument("--keypoints", type=Path, default=None, help="default <play-dir>/keypoints_2d.parquet")
@@ -562,8 +560,9 @@ def main() -> None:
                     help="pull toward the previous frame's body_pose and orient (sqrt(w) per radian); a sweep knob")
     ap.add_argument("--vposer-weight", type=float, default=0.0,
                     help="VPoser latent-mean residual weight in the fit (pose_prior.encoder); 0 = off")
-    ap.add_argument("--hard-torso", action="store_true",
-                    help="box the spine segments (+-30 deg per axis) and collars (+-20) inside the optimiser too")
+    ap.add_argument("--hard-torso", action=argparse.BooleanOptionalAction, default=Mono2DConfig.hard_torso,
+                    help="box the spine segments (+-30 deg per axis) and collars (+-20) inside the optimiser too "
+                         "(Mono2DConfig's measured default, on; --no-hard-torso turns it off)")
     ap.add_argument("--spine-max-deg", type=float, default=Mono2DConfig.spine_max_deg,
                     help="with --hard-torso: each spine segment's box per axis, degrees")
     ap.add_argument("--no-hard-hinges", dest="hard_hinges", action="store_false",
@@ -577,7 +576,13 @@ def main() -> None:
                          "play 1's tackle (2026-09-17, ids 184/28/55 at 0.7): the lean went 24 -> 115-142 deg "
                          "past horizontal, the upper-body reprojection 16.7 -> 21.2 px, and the footage strips "
                          "looked the same as the shipped fit's folded body -- not adopted")
-    args = ap.parse_args()
+    return ap
+
+
+def main() -> None:
+    from scipy.spatial.transform import Rotation
+
+    args = build_parser().parse_args()
     lying = set()
     if args.lying_aspect > 0:
         from nfl_gsplat.render.timeline import lying_frames
