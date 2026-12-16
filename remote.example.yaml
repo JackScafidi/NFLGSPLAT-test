@@ -12,4 +12,4 @@ pc_python: C:/Python311/python.exe
 results_dir: outputs/remote
 
 # The repository the results are published to.
-results_url: https://github.com/OWNER/REPOSITORY.git
+results_url: git@github.com:OWNER/REPOSITORY.git
