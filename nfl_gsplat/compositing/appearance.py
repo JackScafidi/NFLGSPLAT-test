@@ -16,6 +16,19 @@ it, since a single frame carries motion blur and whoever ran in front.
 
 The samples are bilinear at the projected point. At 140 px per player the
 texture is coarse; that is what the footage has.
+
+VISIBILITY (opt-in, ``visibility=True``; render review N1). The facing test
+alone lets an arm across the chest, or another player running past, paint
+onto the jersey: the torso vertex faces the camera and lands on the arm's
+pixels. With visibility the body is z-buffered together with ``occluders``
+(the other bodies placed on the same frame) by render.raster over its
+projected box, and a vertex is kept only where the body itself is the
+nearest surface at every pixel its bilinear sample reads. ``owner_mask`` adds the film's
+side of the same question: the pixel must belong to THIS player in the
+person masks (segment.person_masks; uncertain and other players' pixels
+are dropped), eroded by one pixel because at 140 px the mask's boundary
+pixels are half turf. The default (no visibility, no mask) is the old
+sampling, bit for bit.
 """
 from __future__ import annotations
 
@@ -26,6 +39,12 @@ from nfl_gsplat.compositing.mesh_to_gaussians import vertex_normals
 # A vertex must face the camera at least this much (cosine) to be sampled.
 # 0.1 keeps grazing surfaces, which are what silhouettes are made of.
 MIN_FACING: float = 0.1
+# Pixels added round the body's projected box before z-buffering it: the rounded pixel of a vertex on
+# the silhouette can sit one pixel outside the box of the projected vertices.
+VIS_MARGIN_PX: int = 2
+# Depth slack of the vertex-against-z-buffer test (render.raster.visible_vertices' tol_m): the depth
+# difference across one pixel of a curved surface at broadcast scale.
+VIS_TOL_M: float = 0.02
 
 
 def project(vertices, K, R, t):
@@ -61,23 +80,40 @@ def sample_bilinear(image, uv):
 
 
 def vertex_colours_from_view(vertices, faces, K, R, t, image_rgb, *,
-                             min_facing: float = MIN_FACING):
-    """Per-vertex linear RGB in [0, 1] from one frame; NaN where unseen.
+                             min_facing: float = MIN_FACING, visibility: bool = False,
+                             occluders=None, owner_mask=None, tol_m: float = VIS_TOL_M):
+    """Per-vertex RGB in [0, 1] from one frame; NaN where unseen.
 
-    ``image_rgb`` is ``[H, W, 3]`` uint8 or float in [0, 1], RGB order.
+    ``image_rgb`` is ``[H, W, 3]`` uint8 or float in [0, 1], RGB order. The values are the image's
+    own (display-encoded for footage); nothing here decodes them.
+
+    ``visibility=True`` z-buffers the body with ``occluders`` (``[(vertices, faces), ...]`` of the
+    other bodies on this frame, world metres) and keeps a vertex only if the body is the nearest
+    surface at its pixel (see the module docstring). ``owner_mask`` is the film's ownership of the
+    pixels by THIS player: a bool ``[H, W]`` array over the image, or a callable
+    ``(x0, y0, w, h) -> bool [h, w]`` over an image window (e.g.
+    ``lambda *win: frame_masks.labels(*win) == pid``); it is eroded by one pixel (3x3) and a vertex
+    is kept only if its rounded pixel is in it. Both default off: the output is then exactly the
+    facing-only sampling.
     """
     vertices = np.asarray(vertices, np.float64)
     K = np.asarray(K, np.float64)
     R = np.asarray(R, np.float64)
     t = np.asarray(t, np.float64).reshape(3)
+    if occluders is not None and not visibility:
+        raise ValueError("occluders are only used with visibility=True; pass visibility=True")
     normals = vertex_normals(vertices, faces)
     centre = -R.T @ t
     to_cam = centre[None, :] - vertices
     to_cam /= np.maximum(np.linalg.norm(to_cam, axis=1, keepdims=True), 1e-9)
     facing = (normals * to_cam).sum(1) >= min_facing
     uv, depth = project(vertices, K, R, t)
-    uv[~facing | (depth <= 0)] = np.nan
     img = np.asarray(image_rgb)
+    if visibility or owner_mask is not None:
+        facing = facing & _visible(vertices, faces, K, R, t, uv, depth, img.shape[:2],
+                                   visibility=visibility, occluders=occluders,
+                                   owner_mask=owner_mask, tol_m=tol_m)
+    uv[~facing | (depth <= 0)] = np.nan
     if img.dtype == np.uint8:
         img = img.astype(np.float64) / 255.0
     return sample_bilinear(img, uv)
@@ -150,3 +186,92 @@ def median_colours(samples, *, fallback):
     out = med.copy()
     out[unseen] = np.asarray(fallback, np.float64).reshape(1, 3)
     return np.clip(out, 0.0, 1.0), unseen
+
+
+def _visible(vertices, faces, K, R, t, uv, depth, shape, *, visibility, occluders, owner_mask,
+             tol_m) -> np.ndarray:
+    """``[V]`` bool: the vertices the z-buffer (``visibility``) and the film's ownership
+    (``owner_mask``) both give to this body. A vertex outside the image is False."""
+    from nfl_gsplat.render import raster
+
+    H, W = int(shape[0]), int(shape[1])
+    keep = np.zeros(len(vertices), bool)
+    ok = np.isfinite(uv).all(1) & (depth > 0)
+    if not ok.any():
+        return keep
+    lo = np.floor(uv[ok].min(0)) - VIS_MARGIN_PX
+    hi = np.ceil(uv[ok].max(0)) + VIS_MARGIN_PX
+    x0, y0 = int(max(lo[0], 0)), int(max(lo[1], 0))
+    x1, y1 = int(min(hi[0], W - 1)), int(min(hi[1], H - 1))
+    if x1 < x0 or y1 < y0:
+        return keep
+    w, h = x1 - x0 + 1, y1 - y0 + 1
+    col = np.rint(uv[:, 0]) - x0
+    row = np.rint(uv[:, 1]) - y0
+    inside = ok & (col >= 0) & (col < w) & (row >= 0) & (row < h)
+    keep[:] = inside
+    k = np.flatnonzero(inside)
+    rr, cc = row[k].astype(np.int64), col[k].astype(np.int64)
+    if visibility:
+        meshes = [(vertices, faces)] + [(np.asarray(v, np.float64), f) for v, f in (occluders or [])]
+        frags = raster.rasterize(meshes, K, R, t, (x0, y0, w, h))
+        vis = raster.visible_vertices(frags, 0, faces, len(vertices), vertices=vertices,
+                                      K=K, R=R, t=t, tol_m=tol_m)
+        # The face path of visible_vertices also passes a vertex whose neighbouring face shows one
+        # pixel beside an occluder, and a bilinear sample reads four pixels: all four must be the
+        # body's own, or an occluder's colour is mixed in at its edge.
+        fx = np.floor(uv[k, 0]).astype(np.int64) - x0
+        fy = np.floor(uv[k, 1]).astype(np.int64) - y0
+        own_taps = np.ones(len(k), bool)
+        for dy in (0, 1):
+            for dx in (0, 1):
+                ty, tx = fy + dy, fx + dx
+                inb = (tx >= 0) & (tx < w) & (ty >= 0) & (ty < h)
+                hit = np.zeros(len(k), bool)
+                hit[inb] = frags.body[ty[inb], tx[inb]] == 0
+                own_taps &= hit
+        keep[k] &= vis[k] & own_taps
+    if owner_mask is not None:
+        own = _owner_window(owner_mask, x0, y0, w, h, H, W)
+        keep[k] &= own[rr, cc]
+    return keep
+
+
+def _owner_window(owner_mask, x0, y0, w, h, H, W) -> np.ndarray:
+    """The owner mask over the window ``(x0, y0, w, h)``, eroded by one pixel with a 3x3 minimum
+    filter. It is read with a one-pixel margin so the erosion at the window's edge is the image's."""
+    from scipy.ndimage import binary_erosion
+
+    mx0, my0 = max(x0 - 1, 0), max(y0 - 1, 0)
+    mx1, my1 = min(x0 + w + 1, W), min(y0 + h + 1, H)
+    if callable(owner_mask):
+        big = np.asarray(owner_mask(mx0, my0, mx1 - mx0, my1 - my0), bool)
+        if big.shape != (my1 - my0, mx1 - mx0):
+            raise ValueError(f"owner_mask returned {big.shape} for a {my1 - my0}x{mx1 - mx0} window")
+    else:
+        full = np.asarray(owner_mask, bool)
+        if full.shape != (H, W):
+            raise ValueError(f"owner_mask is {full.shape}, the image is {(H, W)}")
+        big = full[my0:my1, mx0:mx1]
+    er = binary_erosion(big, structure=np.ones((3, 3), bool), border_value=0)
+    return er[y0 - my0:y0 - my0 + h, x0 - mx0:x0 - mx0 + w]
+
+
+def film_masks(cache, cam: str, frame: int, *, boxed_frames=None):
+    """The person masks of one camera frame (segment.person_masks.FrameMasks) from ``cache``
+    (a MaskCache), keyed by the camera's OWN frame.
+
+    A frame the cache lacks is an error with the command that makes it, unless ``boxed_frames``
+    (the set of this camera's frames with a tracked box in tracks.parquet) says nobody was tracked
+    on it: scripts/05w writes no file for such a frame, and no pixel there belongs to anyone."""
+    from nfl_gsplat.errors import SetupError
+    from nfl_gsplat.segment.person_masks import FrameMasks
+
+    fm = cache.read(cam, int(frame))
+    if fm is not None:
+        return fm
+    if boxed_frames is not None and int(frame) not in boxed_frames:
+        return FrameMasks(cam=str(cam), frame=int(frame), shape=(0, 0), model=cache.model)
+    raise SetupError(f"no person masks for {cam} frame {int(frame)} in {cache.root}; run "
+                     f"scripts/05w_person_masks.py --play-dir <play-dir> --model {cache.model} first "
+                     "(stride 1, or one whose grid covers this frame)")
