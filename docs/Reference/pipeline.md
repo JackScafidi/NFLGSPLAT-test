@@ -67,8 +67,10 @@ hifi      scripts/05k_render_hifi.py          THE DELIVERABLE: render.timeline g
                                               stance, SLERP between posed frames, tilt clamped 35 deg,
                                               view-aware de-duplication: a one-view id within 4 m
                                               along its camera's depth axis of a two-view id is the
-                                              same man); sparse GPU splatter
-                                              at 1920x1080, --resume, mp4 out. Pipeline flags:
+                                              same man); sparse GPU splatter at 1920x1080 (--backend torch,
+                                              splat_torch, default; --backend gsplat needs a prebuilt gsplat
+                                              wheel, see compositing/render_gsplat.py; --rasterize-mode classic
+                                              | antialiased, --eps2d 0.3), --resume, mp4 out. Pipeline flags:
                                               --field-texture (the footage field), --helmets (team
                                               shell on the head), --follow --eye-offset 2 -26 10
                                               --fov 50 (dolly on the smoothed centroid, ~16 s/frame

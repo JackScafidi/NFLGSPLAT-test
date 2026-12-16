@@ -2,10 +2,11 @@
 
 WHY. The photometric fit (docs/DESIGN_photometric_appearance.md) needs a
 renderer that gives gradients to each Gaussian's colour, extent and opacity.
-``gsplat``'s rasteriser needs a CUDA toolkit to JIT and there is none on this
-machine; the CPU preview splatter is not differentiable. Bodies are small on
-the footage (120-160 px), so a dense per-crop splatter is enough: no tiles, no
-custom kernels, one body at a time.
+``gsplat`` from plain ``pip install gsplat`` JIT-compiles its CUDA kernels and
+needs a CUDA toolkit, which the PC lacks (a prebuilt wheel avoids that:
+``compositing.render_gsplat``); the CPU preview splatter is not
+differentiable. Bodies are small on the footage (120-160 px), so a sparse
+per-crop splatter is enough: no tiles, no custom kernels.
 
 WHAT. EWA splatting as in 3D Gaussian Splatting: each Gaussian's 3-D covariance
 ``R S S^T R^T`` is pushed through the camera's rotation and the projection's
@@ -27,9 +28,16 @@ import torch
 from nfl_gsplat.compositing.merge_ply import GaussianBatch, batch_from_arrays
 
 SH_C0 = 0.28209479177387814
-# 3DGS's low-pass: a third of a pixel added to every 2-D covariance so a
-# Gaussian thinner than a pixel still touches one.
+# 3DGS's low-pass: 0.3 px^2 added to every 2-D covariance so a Gaussian
+# thinner than a pixel still touches one. In "classic" mode nothing pays for
+# the extra area, so a splat of 2-D variance s^2 integrates to
+# opacity * 2 pi (s^2 + 0.3): a 1-px splat gains 30 % coverage and thin limbs
+# bloat (Mip-Splatting, Yu et al. CVPR 2024, sec. 4). "antialiased" scales
+# opacity by sqrt(det(S) / det(S + eps I)), their eq. 10 2-D Mip filter, which
+# keeps the integral at opacity * 2 pi s^2 (gsplat's rasterize_mode of the
+# same name).
 PIXEL_EPS = 0.3
+RASTERIZE_MODES = ("classic", "antialiased")
 MIN_DEPTH = 0.1
 ALPHA_MAX = 0.99
 ALPHA_CUT = 1.0 / 255.0
@@ -64,20 +72,6 @@ class SceneParams:
                 getattr(scene, name).requires_grad_(True)
         return scene
 
-    @classmethod
-    def cat(cls, scenes) -> "SceneParams":
-        """One scene of ``scenes`` in order, on their device: a static part (the
-        field) uploaded once joins each frame's movers without a round trip
-        through numpy and the host."""
-        scenes = list(scenes)
-        if not scenes:
-            raise ValueError("SceneParams.cat got no scenes")
-        if len(scenes) == 1:
-            return scenes[0]
-        return cls(**{name: torch.cat([getattr(s, name) for s in scenes], 0)
-                      for name in ("xyz", "rot", "log_scale", "colour", "log_scale_mult", "opacity_logit")},
-                   sh_k=min(s.sh_k for s in scenes))
-
     def to_batch(self) -> GaussianBatch:
         n = self.xyz.shape[0]
         sh = np.zeros((n, 3, self.sh_k), np.float32)
@@ -91,6 +85,19 @@ class SceneParams:
 
     def parameters(self):
         return [self.colour, self.log_scale_mult, self.opacity_logit]
+
+    def cat(self, *others: "SceneParams | None") -> "SceneParams":
+        """This scene followed by ``others`` (None or empty ones skipped), on the device.
+
+        Equal, element for element, to ``from_batch`` of the merged batches, so
+        a static part (the field) can be uploaded once and joined per frame.
+        """
+        parts = [self] + [o for o in others if o is not None and o.xyz.shape[0]]
+        if len(parts) == 1:
+            return self
+        return SceneParams(*(torch.cat([getattr(p, f) for p in parts], 0)
+                             for f in ("xyz", "rot", "log_scale", "colour", "log_scale_mult",
+                                       "opacity_logit")), sh_k=self.sh_k)
 
 
 def quat_to_rotmat(q: torch.Tensor) -> torch.Tensor:
@@ -112,8 +119,24 @@ def covariance3d(scene: SceneParams) -> torch.Tensor:
     return M @ M.transpose(1, 2)
 
 
-def project(scene: SceneParams, K, R, t):
-    """``(means2d [N, 2], cov2d [N, 2, 2], depth [N])`` through a pinhole camera."""
+def check_rasterize_mode(rasterize_mode: str, eps2d: float) -> None:
+    """Raise ``ValueError`` on a mode outside RASTERIZE_MODES or a bad ``eps2d``."""
+    if rasterize_mode not in RASTERIZE_MODES:
+        raise ValueError(f"rasterize_mode must be one of {RASTERIZE_MODES}, got {rasterize_mode!r}")
+    if not np.isfinite(eps2d) or eps2d < 0:
+        raise ValueError(f"eps2d must be a finite variance >= 0 (px^2), got {eps2d!r}")
+
+
+def project(scene: SceneParams, K, R, t, *, rasterize_mode: str = "classic",
+            eps2d: float = PIXEL_EPS, return_compensation: bool = False):
+    """``(means2d [N, 2], cov2d [N, 2, 2], depth [N])`` through a pinhole camera.
+
+    ``cov2d`` is the projected covariance plus ``eps2d`` px^2 (the low-pass).
+    With ``return_compensation`` a fourth output, ``[N]``, is the factor the
+    opacity is multiplied by: ones in "classic", ``sqrt(det(S) / det(S + eps2d
+    I))`` of the pre-dilation covariance ``S`` in "antialiased".
+    """
+    check_rasterize_mode(rasterize_mode, eps2d)
     dev = scene.xyz.device
     # K may be a tensor with gradient (the fit's principal-point shift).
     K = (K.to(dev, torch.float32) if torch.is_tensor(K)
@@ -132,8 +155,19 @@ def project(scene: SceneParams, K, R, t):
     ], 1)                                                       # [N, 2, 3]
     Sigma_c = Rc @ covariance3d(scene) @ Rc.T                   # [N, 3, 3]
     cov2d = J @ Sigma_c @ J.transpose(1, 2)
-    cov2d = cov2d + PIXEL_EPS * torch.eye(2, device=dev)
-    return torch.stack([u, v], 1), cov2d, Xc[:, 2]
+    raw = cov2d
+    cov2d = cov2d + eps2d * torch.eye(2, device=dev)
+    if not return_compensation:
+        return torch.stack([u, v], 1), cov2d, Xc[:, 2]
+    if rasterize_mode == "classic":
+        comp = torch.ones_like(z)
+    else:
+        det_raw = raw[:, 0, 0] * raw[:, 1, 1] - raw[:, 0, 1] * raw[:, 1, 0]
+        det_dil = (cov2d[:, 0, 0] * cov2d[:, 1, 1] - cov2d[:, 0, 1] * cov2d[:, 1, 0]).clamp_min(1e-10)
+        # clamp at 1e-12, not gsplat's 0: sqrt's gradient is infinite at 0 and
+        # an edge-on disc has det(S) ~ 0; the floor changes opacity by <= 1e-6.
+        comp = torch.sqrt((det_raw / det_dil).clamp_min(1e-12))
+    return torch.stack([u, v], 1), cov2d, Xc[:, 2], comp
 
 
 def window_radius(a, b, d):
@@ -147,12 +181,18 @@ def window_radius(a, b, d):
 
 
 def render(scene: SceneParams, K, R, t, *, crop, background=(0.10, 0.12, 0.14),
-           chunk: int = 2048, return_transmittance: bool = False):
+           chunk: int = 2048, return_transmittance: bool = False,
+           rasterize_mode: str = "classic", eps2d: float = PIXEL_EPS):
     """``[h, w, 3]`` linear RGB of the crop ``(x0, y0, w, h)``, differentiable
     in colour, scale multiplier and opacity. Pixel ``(i, j)`` of the crop is
     image coordinate ``(x0 + j, y0 + i)``. ``background`` is an RGB triple or
     an ``[h, w, 3]`` image the body is composited over (the fit passes the
     frame crop itself, so uncovered pixels cost nothing).
+
+    ``rasterize_mode`` "classic" (3DGS: ``eps2d`` px^2 added to every 2-D
+    covariance, opacity untouched) or "antialiased" (the same dilation with the
+    opacity scaled so each splat's integral is unchanged; see PIXEL_EPS).
+    Mip-Splatting used ``eps2d`` 0.1, about one pixel's variance.
 
     Sparse throughout: a Gaussian contributes only to the pixels within
     WINDOW_SIGMAS of its centre, the (pixel, Gaussian) pairs are sorted by
@@ -163,13 +203,16 @@ def render(scene: SceneParams, K, R, t, *, crop, background=(0.10, 0.12, 0.14),
     """
     x0, y0, w, h = [int(v) for v in crop]
     dev = scene.xyz.device
-    means, cov, depth = project(scene, K, R, t)
+    means, cov, depth, comp = project(scene, K, R, t, rasterize_mode=rasterize_mode, eps2d=eps2d,
+                                      return_compensation=True)
     keep = depth > MIN_DEPTH
     order = torch.argsort(depth[keep])
     idx = torch.nonzero(keep, as_tuple=True)[0][order]       # depth rank == position
     means, cov = means[idx], cov[idx]
     colour = scene.colour[idx].clamp(0.0, 1.0)
     opacity = torch.sigmoid(scene.opacity_logit[idx])
+    if rasterize_mode == "antialiased":
+        opacity = opacity * comp[idx]
     n_g = means.shape[0]
     n_px = w * h
 

@@ -190,8 +190,6 @@ def test_cat_on_the_device_draws_what_one_merged_upload_draws():
     a = _batch([[0.0, 0.0, 1.0], [0.3, 0.5, 1.2]], [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
     b = _batch([[0.1, -0.4, 0.9]], [[0.0, 0.0, 1.0]], sigma=0.3)
     one = st.render(st.SceneParams.from_batch(merge_batches([a, b])), K, R, t, crop=(0, 0, W, H))
-    two = st.render(st.SceneParams.cat([st.SceneParams.from_batch(a), st.SceneParams.from_batch(b)]),
+    two = st.render(st.SceneParams.from_batch(a).cat(st.SceneParams.from_batch(b)),
                     K, R, t, crop=(0, 0, W, H))
     assert torch.allclose(one, two)
-    with pytest.raises(ValueError):
-        st.SceneParams.cat([])
