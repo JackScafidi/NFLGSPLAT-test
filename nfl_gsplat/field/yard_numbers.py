@@ -417,4 +417,4 @@ def transform_track(track, tf: FieldTransform):
     for i in range(len(track.R)):
         R[i], t[i] = transform_camera(track.R[i], track.t[i], tf)
     return CameraTrack(K=track.K.copy(), R=R, t=t, conf=track.conf.copy(),
-                       width=track.width, height=track.height)
+                       width=track.width, height=track.height, lens=track.lens)

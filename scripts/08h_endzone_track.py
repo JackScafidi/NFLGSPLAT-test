@@ -489,7 +489,7 @@ def main() -> None:
           f"{_angle_deg(R_ref, R_fit):.2f} deg, centre moved {np.linalg.norm(C_fit - C):.1f} m across")
     C = C_fit
     K, R, t, conf, dropped = _propagate(H_full, f_fit, R_fit, C, cx, cy, n)
-    new = CameraTrack(K=K, R=R, t=t, conf=conf, width=old.width, height=old.height)
+    new = CameraTrack(K=K, R=R, t=t, conf=conf, width=old.width, height=old.height, lens=old.lens)
     print(f"propagated {int(conf.sum())} frames ({dropped} dropped by the aspect/focal gates)")
     # ruler 1: the old track against the new one where both exist
     both = [int(f) for f in solved if conf[int(f)] > 0]

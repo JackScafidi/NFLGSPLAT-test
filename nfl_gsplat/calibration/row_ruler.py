@@ -252,4 +252,4 @@ def refine_track(track, rs: RowScale):
         except ValueError as exc:
             raise CalibrationError(f"row refinement failed at frame {i}: {exc}") from exc
     return CameraTrack(K=K, R=R, t=t, conf=track.conf.copy(),
-                       width=track.width, height=track.height)
+                       width=track.width, height=track.height, lens=track.lens)
