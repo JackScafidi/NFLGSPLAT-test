@@ -29,6 +29,10 @@
 #   keypoints scripts/05m (YOLOv8-pose per tracked person, both views)  -> keypoints_2d.parquet
 #   offset    scripts/05o (the endzone clip's frame offset from the players who MOVE) -> clip_offset.json
 #             (play 1: -15 frames where +3 had been assumed; a runner is 2 m from himself in 15 frames)
+#   joint     scripts/08zc --apply (both cameras' smooth paths and the sub-frame offset solved together from the
+#             same players' feet in both views) -> cameras.npz (original kept as cameras_before_joint.npz),
+#             clip_offset.json  [JOINT_CAMERAS=1 only; a measured refusal leaves both as they were and the chain
+#             goes on; not yet measured on a play]
 #   repair    08i --lag <offset> re-pairs the camera tracks, 08m carries the keypoints and pose caches to the
 #             new ids by their boxes, 08c --from-cache names them            -> tracks.parquet, identity_resolved.pkl
 #   twins     scripts/08o (two tracker ids on one body folded into one, by their ankle rays)
@@ -115,14 +119,15 @@ if [ "$FRESH" = 1 ]; then
   rm -f "$P"/.done_* "$P/poses_sideline.json" "$P/poses_endzone.json" "$P/poses_fused.json" \
         "$P/poses_refit.json" "$P/poses_refit_fused.json" "$P/identity_resolved.pkl" "$P/identity_unnamed.pkl" "$P/identity_fused.pkl" \
         "$P/tracks_identity.parquet" "$P/tracks_unsplit.parquet" "$P/cameras_relative.npz" "$P/field_offset.json" \
-        "$P/clip_offset.json" "$P/keypoints_2d.parquet" "$P/cameras_before_smooth.npz"
+        "$P/clip_offset.json" "$P/keypoints_2d.parquet" "$P/cameras_before_smooth.npz" "$P/cameras_before_joint.npz"
 fi
 
 if [ "$FROM_PAINT" = 1 ] && ! done_ paint; then
   log "paint solve (08)"
   "$PYN" scripts/08_reconstruct_all22.py --root "$ROOT" --sideline "$SIDE" --endzone "$END" --no-mirror-check ${SEED_FROM:+--seed-from "$SEED_FROM"} ${GRID_PX:+--max-grid-px "$GRID_PX"} \
      --out "$P/recon.npz" 2>&1 | grep -v "Warning\|warn" | grep -E "candidate|rulers|pass the|gap  |reconciled  |player height|Error|Exit|refus" || fail paint
-  rm -f "$P/.done_export" "$P/.done_refine" "$P/.done_shift" "$P/.done_endzone" "$P/.done_smooth" "$P/cameras_before_smooth.npz"
+  rm -f "$P/.done_export" "$P/.done_refine" "$P/.done_shift" "$P/.done_endzone" "$P/.done_smooth" "$P/cameras_before_smooth.npz" \
+        "$P/.done_joint" "$P/cameras_before_joint.npz"
   mark paint
 fi
 
@@ -166,8 +171,8 @@ if ! done_ endzone; then
      2>&1 | grep -v "Warning\|warn" | grep -E "cameras:|linked|tracks.parquet" || fail endzone-export
   rm -f "$P"/.done_pose_s "$P"/.done_pose_e "$P"/.done_identity "$P"/.done_keypoints "$P"/.done_tri "$P"/.done_fuse "$P"/.done_refit "$P"/.done_refit_ez "$P"/.done_hifi "$P"/.done_render \
         "$P/poses_sideline.json" "$P/poses_endzone.json"
-  # cameras.npz is new: a smoothing done before is gone with it, and its backup is of the old cameras
-  rm -f "$P/.done_smooth" "$P/cameras_before_smooth.npz"
+  # cameras.npz is new: a smoothing or joint solve done before is gone with it, and its backup is of the old cameras
+  rm -f "$P/.done_smooth" "$P/cameras_before_smooth.npz" "$P/.done_joint" "$P/cameras_before_joint.npz"
   mark endzone
 fi
 
@@ -236,7 +241,7 @@ if ! done_ smooth && [ "${SMOOTH_CAMERAS:-0}" = 1 ]; then
     # The cameras changed: every stage after this one reads them (the link's per-camera tracks,
     # the poses keyed by those ids, triangulation, the refits, the renders), as after the endzone stage.
     rm -f "$P"/.done_link "$P"/.done_split "$P"/.done_field "$P"/.done_identity "$P"/.done_pose_s "$P"/.done_pose_e \
-          "$P"/.done_keypoints "$P"/.done_offset "$P"/.done_repair "$P"/.done_twins "$P"/.done_pair "$P"/.done_switches \
+          "$P"/.done_keypoints "$P"/.done_offset "$P"/.done_joint "$P"/.done_repair "$P"/.done_twins "$P"/.done_pair "$P"/.done_switches \
           "$P"/.done_roles "$P"/.done_tri "$P"/.done_fuse "$P"/.done_refit "$P"/.done_refit_mono "$P"/.done_fit \
           "$P"/.done_teams "$P"/.done_play_end "$P"/.done_refit_ez "$P"/.done_hifi "$P"/.done_render \
           "$P/poses_sideline.json" "$P/poses_endzone.json"
@@ -307,7 +312,33 @@ fi
 if ! done_ offset; then
   log "the endzone clip's frame offset from the players who move (05o)"
   "$PYN" scripts/05o_clip_offset.py --play-dir "$P" 2>&1 | grep -v "Warning\|warn" | grep -E "clip offset|wrote|Error|Traceback" || fail offset
+  rm -f "$P/.done_joint"                # 05o rewrote clip_offset.json: a joint solve's offset is gone with it
   mark offset
+fi
+
+if ! done_ joint && [ "${JOINT_CAMERAS:-0}" = 1 ]; then
+  # OPT-IN (JOINT_CAMERAS=1): the endzone camera was solved with the clips paired at lag 0 and 05o measured
+  # the offset through it. 08zc re-solves both cameras' smooth paths and the sub-frame offset together from
+  # the same players' ankles in both views, and writes only if the transfer error drops, the offset's 95 %
+  # interval is under half a frame and each camera's median ground slide stays under 3 px.
+  log "both cameras and the clip offset solved together (08zc --apply; refuses unless measured better)"
+  out="$("$PYN" scripts/08zc_joint_cameras.py --play-dir "$P" --apply 2>&1 | grep -v "Warning\|warn" \
+     | grep -E "^joint|rewritten|REFUSED|Error|Traceback")"
+  echo "$out"
+  if echo "$out" | grep -q "^rewritten"; then
+    # The cameras and the offset changed: every later stage reads one or the other (the re-pairing's lag,
+    # triangulation, the refits, the renders). The field texture (05l, an earlier stage) keeps the old
+    # cameras until it is re-run (delete .done_field).
+    rm -f "$P"/.done_repair "$P"/.done_twins "$P"/.done_pair "$P"/.done_switches "$P"/.done_roles "$P"/.done_tri \
+          "$P"/.done_fuse "$P"/.done_refit "$P"/.done_refit_mono "$P"/.done_fit "$P"/.done_teams "$P"/.done_play_end \
+          "$P"/.done_refit_ez "$P"/.done_hifi "$P"/.done_render
+    log "joint cameras and offset written; every later stage runs again"
+  elif echo "$out" | grep -q "^REFUSED"; then
+    log "joint solve REFUSED (not measured better); the cameras and the offset stay as they were"
+  else
+    fail joint
+  fi
+  mark joint
 fi
 
 if ! done_ repair; then
