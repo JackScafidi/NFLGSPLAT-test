@@ -54,13 +54,15 @@ def rigid_start(rest_joints, target, valid):
 
 
 def refit_player(joints_world, rest_joints, *, cfg: SMPLXFitConfig | None = None,
-                 init_body_pose=None):
+                 init_body_pose=None, skipped: list | None = None):
     """Fit SMPL-X pose parameters to ``joints_world[T, >=22, 3]`` (NaN where
     a joint is unknown) on the ``rest_joints[22, 3]`` skeleton.
 
     Returns ``(body_pose[T, 21, 3], global_orient[T, 3], transl[T, 3],
     valid[T], rms_m[T])``; raises :class:`PoseFusionError` when fewer than
-    ``cfg.min_frame_validity_frac`` of the frames fit.
+    ``cfg.min_frame_validity_frac`` of the frames fit. With ``skipped`` (a
+    list), each frame left unfit is appended as ``(t, reason)``
+    (:func:`fuse_smplx.fuse_sequence`), also when it raises.
     """
     cfg = cfg or SMPLXFitConfig()
     target = np.asarray(joints_world, float)[:, :NUM_BODY_JOINTS]
@@ -75,7 +77,7 @@ def refit_player(joints_world, rest_joints, *, cfg: SMPLXFitConfig | None = None
     init = _pack_params(bp0, go0, tr0)
     # Frames before the first fittable one would drag the warm start through
     # a failed fit; fuse_sequence skips them (too few joints) and keeps `init`.
-    res = fuse_sequence(target, valid, init, forward, cfg)
+    res = fuse_sequence(target, valid, init, forward, cfg, skipped=skipped)
     return (res.body_pose.reshape(-1, 21, 3), res.global_orient, res.transl,
             res.valid_frames, res.residual_rms_m)
 

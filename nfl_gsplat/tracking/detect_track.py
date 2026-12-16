@@ -172,7 +172,7 @@ def detect_only(video, cam, cfg, *, frame_source=None, _predict=None):
 def _coerce_dtypes(df: pd.DataFrame) -> pd.DataFrame:
     for c in TRACK_COLUMNS:
         if c in df.columns:
-            df[c] = df[c].astype(_column_dtype(c), copy=False)
+            df[c] = df[c].astype(_column_dtype(c))
     return df
 
 

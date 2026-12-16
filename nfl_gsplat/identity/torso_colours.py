@@ -2,8 +2,8 @@
 
 The measurement scripts (07j) and the team-by-colour stage (08f) share
 it: the middle band of each person box, away from helmet and turf, its
-dominant jersey colour in HSV. NaN where the crop is too small or the
-frame cannot be read.
+dominant jersey colour in HSV. NaN where the crop is too small; a frame
+the video does not have is an error, not a NaN.
 
 THE BAND IS WRONG FOR A BODY IN A STANCE (2026-09-11). A lineman crouched
 over the ball is as wide as he is tall, and the 25-60 % band of his box
@@ -57,13 +57,43 @@ def polygon_colour(img, poly, *, min_px: int = MIN_POLY_PX) -> np.ndarray:
     return cv2.cvtColor(img, cv2.COLOR_BGR2HSV)[m].astype(np.float64).mean(axis=0)
 
 
+def frames_in_order(cap, frames, video_path):
+    """Yield ``(frame, BGR image)`` for each distinct wanted frame, ascending, in ONE forward pass
+    of ``cap``: unwanted frames are grabbed (not decoded) and the pass stops after the last wanted
+    one. No ``CAP_PROP_POS_FRAMES`` seek: on H.264 each seek decodes from the previous keyframe,
+    and it can land on the wrong frame on some files (opencv/opencv#9053). Raises when the video
+    does not open or ends before a wanted frame."""
+    if not cap.isOpened():
+        raise RuntimeError(f"cannot open video {video_path}: check the path and that ffmpeg/OpenCV reads it")
+    wanted = np.unique(np.asarray(frames, int))
+    if len(wanted) and wanted[0] < 0:
+        raise ValueError(f"negative frame index {int(wanted[0])} wanted from {video_path}")
+    pos = 0
+    try:
+        for f in wanted:
+            while pos < f:
+                if not cap.grab():
+                    raise RuntimeError(f"{video_path} ended at frame {pos}, before wanted frame {int(f)}: "
+                                       "the detections do not belong to this video, or it is truncated")
+                pos += 1
+            ok, img = cap.read()
+            if not ok:
+                raise RuntimeError(f"{video_path} ended at frame {pos}, before wanted frame {int(f)}: "
+                                   "the detections do not belong to this video, or it is truncated")
+            pos += 1
+            yield int(f), img
+    finally:
+        cap.release()
+
+
 def detection_colours(df_view, video_path, *, max_per_frame: int = 64, joints_by=None) -> np.ndarray:
     """``[N, 3]`` HSV torso colour per detection row of ``df_view`` (one
     camera's rows of tracks.parquet), NaN where unknown.
 
     ``joints_by`` ``{(frame, track_id): {COCO joint: (x, y)}}`` -- that camera's own keypoints --
     takes the torso from the POSE wherever it can; the band is the fallback, and the band is wrong
-    for a body in a stance (see the module docstring)."""
+    for a body in a stance (see the module docstring). Reads the video once, front to back, up to
+    the last wanted frame (``frames_in_order``); raises if it ends before a wanted frame."""
     import cv2
 
     cap = cv2.VideoCapture(str(video_path))
@@ -71,11 +101,7 @@ def detection_colours(df_view, video_path, *, max_per_frame: int = 64, joints_by
     ids = df_view["track_id"].to_numpy() if "track_id" in df_view else np.full(len(df_view), -1)
     boxes = df_view[["bbox_x1", "bbox_y1", "bbox_x2", "bbox_y2"]].to_numpy(float)
     colours = np.full((len(df_view), 3), np.nan)
-    for f in np.unique(frames):
-        cap.set(cv2.CAP_PROP_POS_FRAMES, int(f))
-        ok, img = cap.read()
-        if not ok:
-            continue
+    for f, img in frames_in_order(cap, frames, video_path):
         rows = np.flatnonzero(frames == f)[:max_per_frame]
         h, w = img.shape[:2]
         for r in rows:
@@ -97,7 +123,6 @@ def detection_colours(df_view, video_path, *, max_per_frame: int = 64, joints_by
                 colours[r] = dominant_jersey_color(img[ya:yb, xa:xb])
             except Exception:                              # noqa: BLE001
                 continue
-    cap.release()
     return colours
 
 

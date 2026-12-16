@@ -58,6 +58,20 @@ MIN_RUN: int = 1
 # rendered samples = 20 deg/sample^2). BLEND_SHAPE "smooth" = a smoothstep ramp (C1 at both ends, 1.5x the
 # slope mid-ramp); "linear" = the ramp as before. Read at call time by gait_sequence.
 BLEND_SHAPE: str = "linear"
+# HOW the fit's rotations meet the gait's on a ramp. The default blends the axis-angle vectors linearly, which is not
+# a blend of rotations: axis-angle is not a vector space (Grassia 1998, "Practical parameterization of rotations using
+# the exponential map", J. Graphics Tools 3(3)), so the mix leaves the geodesic between the two, its angle can sag or
+# overshoot, and where one end sits near the pi wrap (a twisted hip: two vectors pointing opposite ways for nearly the
+# same rotation) it swings through up to ~pi of spurious rotation mid-ramp. GEODESIC_BLEND True = slerp per joint
+# (Shoemake 1985, "Animating rotation with quaternion curves", SIGGRAPH): R = R_fit exp(w log(R_fit^-1 R_gait)), the
+# rotation moving at a constant rate along the shortest arc. Measured 2026-12-16 on six synthetic 160-frame runs
+# (accelerate, cut, slow, stop, go; fitted hips flexed, abducted up to 0.3 rad, twisted 0.2, 0.15 rad noise on the
+# rest; BLEND 10): the two differ only on the 27 ramp frames, by 0.3-0.9 deg on the legs (1.3 with ARMS), median
+# 0.04, with the same per-frame hip steps; on the run whose fitted hip sits 2-4 deg short of pi the fit-to-gait gap is
+# near 180 deg, the two go opposite ways round (up to 180 deg apart mid-ramp) and the largest per-frame hip step on the
+# ramp falls 22.4 -> 18.4 deg. Off until a render strip on the PC shows it (05k --gait with this set True); read at
+# call time by gait_sequence.
+GEODESIC_BLEND: bool = False
 # A Gaussian over the gait's own rows (hips, knees, ankles) where the gait is on or blending, this many frames of
 # sigma (0 = off): rounds the ramps' corners and the stance/swing joins without lengthening the ramp, which is time
 # the feet still skate (BLEND 6 -> 16 halved the planted share, 07l). Read at call time by gait_sequence.
@@ -255,6 +269,20 @@ def blend_weights(on, *, blend: int = BLEND, shape=None):
     return w
 
 
+def slerp_rotvecs(a, b, w):
+    """Per-joint geodesic blend of axis-angle arrays ``a`` and ``b`` (``[..., 3]``) by ``w`` (broadcast to
+    ``a.shape[:-1]``): ``R_a exp(w log(R_a^-1 R_b))``, scipy's Slerp between the two (the shortest arc) without one
+    Slerp object per joint-frame. ``w`` 0 gives ``a``'s rotation and 1 ``b``'s, as rotation vectors of angle <= pi."""
+    from scipy.spatial.transform import Rotation
+
+    a = np.asarray(a, float)
+    b = np.asarray(b, float)
+    ww = np.broadcast_to(np.asarray(w, float), a.shape[:-1]).reshape(-1, 1)
+    ra = Rotation.from_rotvec(a.reshape(-1, 3))
+    step = (ra.inv() * Rotation.from_rotvec(b.reshape(-1, 3))).as_rotvec() * ww
+    return (ra * Rotation.from_rotvec(step)).as_rotvec().reshape(a.shape)
+
+
 def forward_on_ground(global_orient):
     """The body's forward (+z of the pelvis) projected onto the ground, unit length (or None)."""
     from scipy.spatial.transform import Rotation
@@ -349,6 +377,8 @@ def gait_sequence(seq, *, run_m=None, blend=None, duty=None, leg_m: float = LEG_
                                       amp, duty=d)
     phi, on = phases(adv, speed, run_m=run_m, on=on, phi0=phi0)
     w = blend_weights(on, blend=blend, shape=blend_shape)
+    geodesic = bool(GEODESIC_BLEND)
+    gt = np.zeros_like(out) if geodesic else None            # the gait's targets per frame and row, for the slerp
     for t in range(T):
         if w[t] <= 0:
             continue
@@ -363,6 +393,11 @@ def gait_sequence(seq, *, run_m=None, blend=None, duty=None, leg_m: float = LEG_
             # undoes it), most of the way there in swing so the toes drop a little
             in_stance = ((phi[t] + off) % (2 * np.pi)) < 2 * np.pi * d
             g_ankle = np.array([(hip - knee) * (1.0 if in_stance else FOOT_SWING), 0.0, 0.0])
+            if geodesic:                                      # the targets now, one vectorised slerp after the loop
+                gt[t, HIP_ROW[side]], gt[t, KNEE_ROW[side]], gt[t, ANKLE_ROW[side]] = g_hip, g_knee, g_ankle
+                if ARMS:
+                    gt[t, SHOULDER_ROW[side]], gt[t, ELBOW_ROW[side]] = arm_rotvecs(phi[t] + off, side)
+                continue
             out[t, HIP_ROW[side]] = (1 - w[t]) * out[t, HIP_ROW[side]] + w[t] * g_hip
             out[t, KNEE_ROW[side]] = (1 - w[t]) * out[t, KNEE_ROW[side]] + w[t] * g_knee
             out[t, ANKLE_ROW[side]] = (1 - w[t]) * out[t, ANKLE_ROW[side]] + w[t] * g_ankle
@@ -370,6 +405,13 @@ def gait_sequence(seq, *, run_m=None, blend=None, duty=None, leg_m: float = LEG_
                 g_sh, g_el = arm_rotvecs(phi[t] + off, side)
                 out[t, SHOULDER_ROW[side]] = (1 - w[t]) * out[t, SHOULDER_ROW[side]] + w[t] * g_sh
                 out[t, ELBOW_ROW[side]] = (1 - w[t]) * out[t, ELBOW_ROW[side]] + w[t] * g_el
+    if geodesic and (w > 0).any():
+        rows = [r for s_ in ("L", "R") for r in (HIP_ROW[s_], KNEE_ROW[s_], ANKLE_ROW[s_])]
+        if ARMS:
+            rows += [r for s_ in ("L", "R") for r in (SHOULDER_ROW[s_], ELBOW_ROW[s_])]
+        ts = np.flatnonzero(w > 0)
+        ix = np.ix_(ts, rows)
+        out[ix] = slerp_rotvecs(out[ix], gt[ix], w[ts][:, None])
     if smooth_sigma > 0 and (w > 0).any() and T >= 3:
         from scipy.ndimage import binary_dilation, gaussian_filter1d
         reach = int(np.ceil(2 * smooth_sigma))

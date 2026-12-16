@@ -62,6 +62,9 @@ def main():
     ap.add_argument("--joints", action="store_true", help="also score the limbs (one forward pass per body-frame)")
     ap.add_argument("--gait", action="store_true", help="score the timeline with the running gait applied (as 05k --gait draws it)")
     ap.add_argument("--body-models", default=str(settings.get().body_models))
+    ap.add_argument("--cm-before-snap", action="store_true",
+                    help="measure the endzone camera's common-mode offset on the UNSNAPPED sideline points and correct every "
+                         "endzone point by it before the depth snap (pair_rule.EZ_COMMON_MODE_BEFORE_SNAP, L15; off by default)")
     ap.add_argument("--out", default=None)
     args = ap.parse_args()
     if args.lo is None or args.hi is None:
@@ -80,7 +83,7 @@ def main():
     P = Path(args.play_dir)
     model = smplx.create(args.body_models, model_type="smplx", gender="neutral", num_betas=10,
                          use_pca=False, batch_size=1)
-    tl, _tracks, df, *_ = pt.load_play_timeline(P, model)
+    tl, _tracks, df, *_ = pt.load_play_timeline(P, model, cm_before_snap=True if args.cm_before_snap else None)
     if args.gait:
         from nfl_gsplat.render.gait import gait_timeline
 
@@ -92,15 +95,6 @@ def main():
             lreps = _fl.foot_lock_timeline(tl, str(args.body_models), team_of=team_of(P), boxes_df=df)
             print(f"foot lock ({_fl.MODE}): {sum(r['segments'] for r in lreps.values())} stances on "
                   f"{sum(r['frames'] for r in lreps.values())} body-frames")
-        # the VPoser shift (pose.pose_prior, 2026-09-23): poses far from the mocap manifold blended toward their
-        # projection, the weight smoothed along each man's run; SHIFT is read at call time, off until the film says
-        from nfl_gsplat.pose import pose_prior as _pp
-
-        if _pp.SHIFT:
-            rowsup = _pp.load_row_support(P / "pose_support.json")   # 09j; None = ungated
-            prep = _pp.shift_timeline(tl, _pp.load(), row_support_by=rowsup)
-            print(f"pose prior shift ({'row-gated' if rowsup else 'ungated'}): {prep['moved']} body-frames moved "
-                  f"({prep['full']} fully), mean {prep['mean_move_rad']:.3f} rad, of {prep['scored']} scored")
     pos = mr.positions_by_id(tl.states)
     joints = joints_for(tl, model, args.lo, args.hi) if args.joints else None
     rep = mr.summarize(pos, tl.states, team_of(P), lo=args.lo, hi=args.hi, joints_by_id=joints)

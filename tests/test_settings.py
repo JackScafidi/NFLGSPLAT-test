@@ -141,10 +141,6 @@ def test_smplestx_follows_the_settings_not_the_working_folder(tmp_path):
     assert out == (tmp_path / "tp" / "SMPLest-X").as_posix()
 
 
-def test_08x_and_the_facing_prior_take_their_files_from_the_settings():
+def test_08x_takes_its_files_from_the_settings():
     x08 = (REPO / "scripts" / "08x_play_end.py").read_text(encoding="utf-8")
     assert "settings.get().body_models" in x08 and 'Path("data/body_models")' not in x08
-    loader = (REPO / "nfl_gsplat" / "render" / "play_timeline.py").read_text(encoding="utf-8")
-    assert "settings.get().data_root / tlm.PRIOR_MODEL" in loader
-    from nfl_gsplat.render import timeline
-    assert timeline.PRIOR_MODEL == "models/facing_prior_bdb2023w01.pt"

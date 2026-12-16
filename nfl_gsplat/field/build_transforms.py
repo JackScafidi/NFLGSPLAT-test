@@ -86,20 +86,15 @@ def build_transforms_json(
     out_path.parent.mkdir(parents=True, exist_ok=True)
     root = Path(root_dir) if root_dir is not None else out_path.parent
 
-    first_cam = next(iter(tracks))
-    ref_track = tracks[first_cam]
-    ref_intr, _ = ref_track.at(0)
-
+    # Intrinsics and image size go on every frame and NOT at the top level:
+    # nerfstudio's dataparser uses a top-level fl_x/fl_y/cx/cy/w/h for EVERY
+    # frame whenever the key is present (``fx_fixed = "fl_x" in meta``) and
+    # reads the frame's own value only when it is absent. A top-level frame-0
+    # focal trained every frame of a zooming clip, and the other camera, with
+    # that one focal. camera_model is read only at the top level and the zero
+    # distortion is the same for every frame, so those stay.
     out: dict = {
         "camera_model": camera_model,
-        "w": ref_track.width,
-        "h": ref_track.height,
-        # Global fl_x etc. are required by some loaders; set from the first
-        # camera's frame-0 intrinsics, but also overridden per-frame below.
-        "fl_x": ref_intr.fx,
-        "fl_y": ref_intr.fy,
-        "cx": ref_intr.cx,
-        "cy": ref_intr.cy,
         "k1": 0.0, "k2": 0.0, "p1": 0.0, "p2": 0.0,
         "frames": [],
     }
@@ -144,6 +139,7 @@ def build_transforms_json(
                 "cy":   float(K[1, 2]),
                 "w": intr.width,
                 "h": intr.height,
+                "camera_model": camera_model,
                 "camera": cam_name,
             })
 

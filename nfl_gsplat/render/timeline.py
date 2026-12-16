@@ -194,7 +194,6 @@ class Timeline:
     n_default: int = 0
     n_duplicates: int = 0
     n_gated: int = 0                              # keyframe-joints SLERPed across for want of a confident keypoint
-    members: dict = field(default_factory=dict)   # player id -> member ids (after stitching)
     held: set = field(default_factory=set)        # (pid, frame) drawn at a held spot with no fit of its own (the quarterback under centre)
 
 
@@ -239,7 +238,10 @@ def mark_changed(state: PlayerState, before, label: str) -> PlayerState:
 
 
 def pose_snapshot(tl: Timeline) -> dict:
-    """``{(pid, frame): body_pose copy}`` of every drawn body, to label what a stage then changes."""
+    """``{(pid, frame): body_pose copy}`` of every drawn body, to label what a stage then changes.
+
+    Keyed by pid and frame, so two states of one pid on one frame (rare) share an entry and the later
+    one's labels are judged against it."""
     return {(int(s.pid), int(f)): np.array(s.body_pose, float, copy=True)
             for f, states in tl.states.items() for s in states}
 
@@ -600,42 +602,6 @@ def yaw_from_motion(xy, *, window: int = VEL_WINDOW, fallback: float = 0.0, smoo
         ss = np.convolve(np.pad(s_, (smooth // 2, smooth - 1 - smooth // 2), mode="edge"), k, mode="valid")
         yaw = np.arctan2(ss, cs)
     return yaw
-
-
-# ---- stitching ------------------------------------------------------------------
-
-def relabel(ground_by_frame, views_by_frame, poses_by_pid, player_of):
-    """Merge ids under ``player_of`` (id -> player id, from tracking.stitch).
-
-    Positions: one per player per frame (mean when two members share a
-    frame); views: the union; poses: fused wins over single-view, else the
-    earlier id. Returns ``(ground, views, poses, members)`` with ``members``
-    mapping player id -> sorted member ids, so a texture fitted to any
-    member can dress the player."""
-    rank = {"fused": 0, "sideline": 1, "default": 2}
-    members: dict[int, list] = {}
-    ground, views, poses = {}, {}, {}
-    for f, d in ground_by_frame.items():
-        acc: dict[int, list] = {}
-        vs: dict[int, set] = {}
-        for pid, xy in d.items():
-            new = int(player_of.get(pid, pid))
-            members.setdefault(new, set()).add(int(pid))
-            acc.setdefault(new, []).append(np.asarray(xy, float))
-            if views_by_frame and pid in views_by_frame.get(f, {}):
-                vs.setdefault(new, set()).update(views_by_frame[f][pid])
-        ground[f] = {new: np.mean(v, axis=0) for new, v in acc.items()}
-        if views_by_frame:
-            views[f] = {new: tuple(sorted(v)) for new, v in vs.items()}
-    for pid, byf in poses_by_pid.items():
-        new = int(player_of.get(pid, pid))
-        members.setdefault(new, set()).add(int(pid))
-        dst = poses.setdefault(new, {})
-        for f, rec in byf.items():
-            if f not in dst or (rank.get(rec[3], 3), pid) < (rank.get(dst[f][3], 3), dst[f][4]):
-                dst[f] = (rec[0], rec[1], rec[2], rec[3], int(pid))
-    poses = {pid: {f: rec[:4] for f, rec in byf.items()} for pid, byf in poses.items()}
-    return ground, (views if views_by_frame else None), poses, {k: sorted(v) for k, v in members.items()}
 
 
 def rider_ids(tl: "Timeline", team_of: dict, *, max_frames: int = RIDER_MAX_FRAMES, ride_m: float = RIDER_M,
@@ -1037,29 +1003,6 @@ DROP_UNBOXED_POSES: bool = True
 # the id's median height there, or MERGED_W_RATIO times its median width, is dropped like an unboxed one. Read at
 # call time by the loader; 0 = off.
 DROP_MERGED_BOX_POSES: bool = True
-# The per-play joint in-filler (pose.infill, scripts/09f_infill.py --write): its infill_poses.pkl carries, per
-# (pid, keyframe), the body_pose with the unsure rows replaced by the model's fill. With this on the loader swaps
-# those poses in before the timeline is built. Off until the play's hold-out ruler says the model beats SLERP.
-INFILL_POSES: bool = False
-
-
-def apply_infill(poses_by_pid: dict, infill: dict) -> tuple[dict, int]:
-    """``poses_by_pid`` (pid -> {frame: (body_pose, orient, betas, source)}) with the body_pose replaced from
-    ``infill`` (pid -> {frame: body_pose[21, 3]}) wherever both carry the (pid, frame); returns (poses, n)."""
-    n = 0
-    out: dict = {}
-    for pid, recs in poses_by_pid.items():
-        fill = infill.get(int(pid), {})
-        new = {}
-        for f, rec in recs.items():
-            bp = fill.get(int(f))
-            if bp is not None:
-                new[f] = (np.asarray(bp, float).reshape(21, 3),) + tuple(rec[1:])
-                n += 1
-            else:
-                new[f] = rec
-        out[pid] = new
-    return out, n
 MERGED_H_RATIO: float = 1.3
 MERGED_W_RATIO: float = 1.6
 
@@ -1210,19 +1153,6 @@ def drop_detour_keyframes(poses_by_pid: dict, *, detour_deg: float = None, max_r
         if kept:
             out[pid] = kept
     return out, dropped
-
-
-# The tracking-learnt facing prior (pose.action_class, scripts/09l_facing_prior.py): where a model trained on measured
-# orientation (Big Data Bowl, 190k samples, 74 % held out by play) is confident a man runs forward or backpedals on a
-# frame only the sideline sees, his records facing more than 90 degrees off that are dropped when one of his records
-# nearby agrees. Play 1: drops only the motion receiver's 476 / 488 / 494 / 504 records, all four facing him off his
-# sprint on the film. The model file is data/models (gitignored; 09l rebuilds it); missing = the rule is skipped.
-# MEASURED IN THE LOADER (2026-09-25) and left OFF: on the placed ground tracks it drops two records -- the receiver's
-# 476 (wrong on the film) and id 3's 506 (right on the film: the placement's heading there is the receding +y, not
-# the cut) -- torso steps over 20 deg 1.71 -> 1.63 %, and the receiver stays wrong at 482-490 (his 488 record
-# survives). Read at call time by the loader.
-DROP_AGAINST_PRIOR: bool = False
-PRIOR_MODEL: str = "models/facing_prior_bdb2023w01.pt"      # under settings.data_root
 
 
 def merged_box_frames(df, *, cam: str = "sideline", h_ratio: float = MERGED_H_RATIO, w_ratio: float = MERGED_W_RATIO) -> set:
