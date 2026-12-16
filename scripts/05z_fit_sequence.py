@@ -1,10 +1,10 @@
 #!/usr/bin/env python
 """05z: fit each player's body over the whole play at once against both cameras (pose.sequence_fit).
 
-WHY. 05e/05f fit one frame at a time (pose/fuse_smplx.py runs scipy least_squares per frame with
-temporal_weight 0), so nothing ties frame f to frame f+1: joints jitter, planted feet slide, a frame
-the solver drops is simply missing, and the legs are fitted to triangulated points rather than to
-the film. This stage solves one torch problem per player over every record of the play: SMPL-X pose,
+WHY. 05e/05f fit one frame at a time (pose/fuse_smplx.py runs scipy least_squares per frame, tied to
+the frame before only by a pull toward its parameters, temporal_weight), so joints jitter, planted
+feet slide, a frame the solver drops is simply missing, and the legs are fitted to triangulated
+points rather than to the film. This stage solves one torch problem per player over every record of the play: SMPL-X pose,
 root and translation at each record against both cameras' keypoints (robust, confidence-weighted),
 with acceleration priors, a pose prior, a one-sided ground term and 05w's foot contacts (a planted
 foot holds its height and does not slide). 05m_keypoints_feet's heel and toe points are used when
