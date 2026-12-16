@@ -83,7 +83,9 @@ hifi      scripts/05k_render_hifi.py          THE DELIVERABLE: render.timeline g
                                               configs/render_profiles.yaml (flags still win);
                                               --view-camera endzone reads the endzone pose at
                                               timeline frame + clip_offset.json; frames
-                                              outside that clip are left out (count printed).
+                                              outside that clip are left out (count printed);
+                                              --sky-turf-match ("sky consistency", with --sky: backdrop turf = the
+                                              field texture's edge colour, integer pixel centres), off by default.
                                               A frame's bodies go through ONE batched SMPL-X forward
                                               (play_timeline.placed_bodies, --body-batch 64), not one
                                               per body; --body-batch 1 is the old path bit for bit, a

@@ -189,6 +189,11 @@ def build_parser() -> argparse.ArgumentParser:
                     help="measure the endzone camera's common-mode offset on the UNSNAPPED sideline points and correct every "
                          "endzone point by it before the depth snap (pair_rule.EZ_COMMON_MODE_BEFORE_SNAP, L15; off by default)")
     ap.add_argument("--throw-hand", default="R", choices=["R", "L"], help="the passer's throwing hand")
+    sky_grp = ap.add_argument_group("sky consistency", "make the --sky backdrop meet the splatted field")
+    sky_grp.add_argument("--sky-turf-match", action="store_true",
+                         help="with --sky: the backdrop's turf is the field texture's own edge colour "
+                              "(render.sky.turf_colour) instead of the darker hand-set TURF, and its pixel centres "
+                              "are the splatter's integer ones (pixel_centre 0.0) instead of +0.5")
     ap.add_argument("--shadows", action="store_true",
                     help="cast each body's (and the ball's) shadow from the key light onto the turf, with a contact "
                          "darkening under planted feet (render.shadow); renders the field and the bodies in two passes")
@@ -217,6 +222,8 @@ def main(argv=None) -> None:
     args = ap.parse_args(argv)
     if profile:
         print(f"profile: {profile}")
+    if args.sky_turf_match and not args.sky:
+        ap.error("--sky-turf-match changes the --sky backdrop; pass --sky too")
     if args.body_batch < 1:
         ap.error(f"--body-batch must be >= 1, got {args.body_batch}")
     from nfl_gsplat.compositing import frame_renderer as fr
@@ -360,6 +367,13 @@ def main(argv=None) -> None:
     else:
         f_xyz, f_rot, f_scale, f_opac, f_dc = texture_to_gaussians(field_tex, field_res)
         field = batch_from_arrays(f_xyz, f_rot, f_scale, f_opac, np.asarray(f_dc, np.float32)[:, :, None])
+    sky_kw: dict = {}
+    if args.sky_turf_match:
+        from nfl_gsplat.render import sky as _sky
+
+        sky_kw = {"turf": _sky.turf_colour(field_tex), "pixel_centre": 0.0}
+        print("sky turf matched to the field's edge: RGB "
+              + ", ".join(f"{255 * c:.0f}" for c in sky_kw["turf"]))
 
     def tune(batch):
         """--splat-sigma / --splat-opacity applied to a batch in place."""
@@ -651,7 +665,7 @@ def main(argv=None) -> None:
                 if cam not in backdrop:
                     backdrop.clear()
                     sky_rgb = _sky.backdrop(np.asarray(K_v, float), np.asarray(R_v, float), np.asarray(t_v, float),
-                                            args.width, args.height)
+                                            args.width, args.height, **sky_kw)
                     backdrop[cam] = torch.from_numpy(col.srgb_to_linear(sky_rgb) if args.linear else sky_rgb).to(args.device)
                 bg = backdrop[cam]
             else:

@@ -74,3 +74,63 @@ def test_spectators_are_fixed_on_the_bank():
     a = np.array([3.0, 3.01, 30.0]); d = np.array([5.5, 5.51, 12.0])
     x = sky._spectators(a, d, seed=7); y = sky._spectators(a, d, seed=7)
     assert np.array_equal(x, y) and np.allclose(x[0], x[1], atol=1e-3)
+
+
+# --- sky consistency: the backdrop's turf and pixel centres matched to the splatted field ------------------------
+
+
+def test_turf_colour_of_the_procedural_field_is_its_base_turf_and_the_hand_set_turf_is_darker():
+    from nfl_gsplat.field.procedural_field import _TURF_RGB, render_field_texture
+
+    tex = render_field_texture(res_m=0.3)
+    turf = sky.turf_colour(tex)
+    assert np.allclose(turf, np.asarray(_TURF_RGB) / 255.0)
+    assert np.all(np.asarray(sky.TURF) < 0.6 * np.asarray(turf))   # the seam the match removes
+
+
+def test_turf_colour_matches_what_texture_to_gaussians_renders():
+    """Like with like: the field's splat colour is 0.5 + SH_C0 * f_dc of texture_to_gaussians."""
+    from nfl_gsplat.field.procedural_field import _SH_C0, render_field_texture, texture_to_gaussians
+
+    tex = render_field_texture(res_m=0.3)
+    _xyz, _rot, _scale, _opac, f_dc = texture_to_gaussians(tex, 0.3)
+    corner = 0.5 + _SH_C0 * f_dc[0]                               # texel (0, 0): the edge's turf
+    assert np.allclose(sky.turf_colour(tex), corner, atol=1e-6)
+
+
+def test_turf_colour_fails_loudly_on_a_float_texture():
+    import pytest
+
+    with pytest.raises(ValueError):
+        sky.turf_colour(np.zeros((4, 4, 3), np.float32))
+
+
+def test_backdrop_turf_keyword_paints_the_ground_and_default_is_unchanged():
+    from nfl_gsplat.field.procedural_field import render_field_texture
+
+    K, R, t, w, h = _camera(5.0)
+    base = sky.backdrop(K, R, t, w, h)
+    assert np.array_equal(base, sky.backdrop(K, R, t, w, h, turf=None, pixel_centre=0.5))
+    turf = sky.turf_colour(render_field_texture(res_m=0.3))
+    img = sky.backdrop(K, R, t, w, h, turf=turf)
+    assert np.allclose(img[-1, w // 2], turf, atol=1e-6)          # the ground at the camera's feet
+    assert np.allclose(img[-20:, 20:-20], np.asarray(turf, np.float32), atol=1e-6)
+    assert np.array_equal(img[0], base[0])                        # the sky is untouched
+    flat = sky.STANDS_MODE
+    try:
+        sky.STANDS_MODE = "flat"
+        img = sky.backdrop(K, R, t, w, h, turf=turf)
+        assert np.allclose(img[-1, w // 2], turf, atol=1e-6)
+    finally:
+        sky.STANDS_MODE = flat
+
+
+def test_pixel_centre_zero_is_the_half_pixel_shift_of_the_principal_point():
+    """Pixel (i, j)'s ray at image coordinate (j + c, i + c): c = 0 with K is c = 0.5 with the principal point
+    moved +0.5 px. A camera with no roll has a level horizon, so the sky agrees too."""
+    K, R, t, w, h = _camera(8.0)
+    a = sky.backdrop(K, R, t, w, h, pixel_centre=0.0)
+    K2 = K.copy(); K2[0, 2] += 0.5; K2[1, 2] += 0.5
+    b = sky.backdrop(K2, R, t, w, h)
+    assert np.allclose(a, b, atol=1e-6)
+    assert not np.allclose(a, sky.backdrop(K, R, t, w, h), atol=1e-4)
