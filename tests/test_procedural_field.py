@@ -308,3 +308,16 @@ def test_rulebook_marks_follow_the_book():
         c0, c1 = sorted((_col_of(x + goal * 1.4, res), _col_of(x + goal * 4.0, res)))
         extra = cov[row, c0:c1] - plain[row, c0:c1]
         assert (extra.max() > 0.9) == has_arrow, f"arrow at x={x:.2f}"
+
+
+def test_yard_numerals_blend_into_the_turf_without_a_dark_edge():
+    """Every numeral pixel is the turf under it moved toward the paint: the
+    anti-aliased edge was pasted as paint-over-black, a dark halo round each."""
+    from nfl_gsplat.field.procedural_field import render_field_texture
+
+    plain = render_field_texture(0.12, numbers=False, mow_stripes=False).astype(int)
+    img = render_field_texture(0.12, numbers=True, mow_stripes=False).astype(int)
+    changed = np.any(img != plain, axis=2)
+    assert changed.sum() > 1000                                   # the numerals are there
+    turf, new = plain[changed], img[changed]
+    assert np.all(new >= turf - 1), int((turf - new).max())      # the paint is lighter than turf in every channel

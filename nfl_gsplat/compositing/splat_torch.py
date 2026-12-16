@@ -64,6 +64,20 @@ class SceneParams:
                 getattr(scene, name).requires_grad_(True)
         return scene
 
+    @classmethod
+    def cat(cls, scenes) -> "SceneParams":
+        """One scene of ``scenes`` in order, on their device: a static part (the
+        field) uploaded once joins each frame's movers without a round trip
+        through numpy and the host."""
+        scenes = list(scenes)
+        if not scenes:
+            raise ValueError("SceneParams.cat got no scenes")
+        if len(scenes) == 1:
+            return scenes[0]
+        return cls(**{name: torch.cat([getattr(s, name) for s in scenes], 0)
+                      for name in ("xyz", "rot", "log_scale", "colour", "log_scale_mult", "opacity_logit")},
+                   sh_k=min(s.sh_k for s in scenes))
+
     def to_batch(self) -> GaussianBatch:
         n = self.xyz.shape[0]
         sh = np.zeros((n, 3, self.sh_k), np.float32)
@@ -122,6 +136,16 @@ def project(scene: SceneParams, K, R, t):
     return torch.stack([u, v], 1), cov2d, Xc[:, 2]
 
 
+def window_radius(a, b, d):
+    """Pixel half-width of the square window around a 2-D Gaussian with covariance
+    ``[[a, b], [b, d]]``: the larger half-side of the bounding box of its
+    WINDOW_SIGMAS ellipse, ``WINDOW_SIGMAS * sqrt(max(a, d))`` (the box of the
+    ellipse ``x^T S^-1 x = k^2`` has half-sides ``k sqrt(a)`` and ``k sqrt(d)``,
+    whatever its rotation). At most MAX_WINDOW_PX, at least 1."""
+    r = torch.ceil(WINDOW_SIGMAS * torch.sqrt(torch.clamp(torch.maximum(a, d), min=1e-6)))
+    return r.clamp(1, MAX_WINDOW_PX)
+
+
 def render(scene: SceneParams, K, R, t, *, crop, background=(0.10, 0.12, 0.14),
            chunk: int = 2048, return_transmittance: bool = False):
     """``[h, w, 3]`` linear RGB of the crop ``(x0, y0, w, h)``, differentiable
@@ -152,27 +176,38 @@ def render(scene: SceneParams, K, R, t, *, crop, background=(0.10, 0.12, 0.14),
     a, b, c, d = cov[:, 0, 0], cov[:, 0, 1], cov[:, 1, 0], cov[:, 1, 1]
     det = (a * d - b * c).clamp_min(1e-8)
     inv = torch.stack([torch.stack([d, -b], 1), torch.stack([-c, a], 1)], 1) / det[:, None, None]
-    sig_max = torch.sqrt(torch.clamp(torch.maximum(a, d), min=1e-6)).detach()   # window size only
+    radius = window_radius(a, b, d).detach()                             # window size only
+
+    # Gaussians that lie wholly outside the crop add no pair: drop them before
+    # building windows (a 1080p field keeps ~1/3 of its 0.4M texels).
+    with torch.no_grad():
+        cx, cy = means[:, 0].detach(), means[:, 1].detach()
+        near = ((cx + radius >= x0 - 0.5) & (cx - radius <= x0 + w - 0.5)
+                & (cy + radius >= y0 - 0.5) & (cy - radius <= y0 + h - 0.5))
+        cand = torch.nonzero(near, as_tuple=True)[0]
+        # Chunks of similar radius: one wide Gaussian no longer sizes the
+        # window of the 2047 small ones sharing its chunk (each chunk costs
+        # chunk x (2r+1)^2 evaluations).
+        cand = cand[torch.argsort(radius[cand], stable=True)]
 
     # (pixel, gaussian, alpha) pairs inside the windows, built per chunk of
     # Gaussians so the window tensors stay small.
     pix_l, g_l, alpha_l = [], [], []
-    for s0 in range(0, n_g, chunk):
-        m, iv = means[s0:s0 + chunk], inv[s0:s0 + chunk]
-        n_c = m.shape[0]
-        r = int(min(MAX_WINDOW_PX,
-                    max(1.0, float(torch.ceil(WINDOW_SIGMAS * sig_max[s0:s0 + chunk].max())))))
+    for s0 in range(0, int(cand.numel()), chunk):
+        sel = cand[s0:s0 + chunk]                                         # depth ranks
+        m, iv = means[sel], inv[sel]
+        r = int(radius[sel[-1]])                                          # the chunk's largest
         offs = torch.arange(-r, r + 1, device=dev, dtype=torch.float32)
         oy, ox = torch.meshgrid(offs, offs, indexing="ij")
         offsets = torch.stack([ox.reshape(-1), oy.reshape(-1)], 1)      # [Wn, 2]
         pix = torch.round(m)[:, None, :] + offsets[None, :, :]          # [c, Wn, 2]
         dlt = pix - m[:, None, :]
         power = -0.5 * torch.einsum("cwi,cij,cwj->cw", dlt, iv, dlt)
-        alpha_w = (opacity[s0:s0 + chunk, None] * torch.exp(power)).clamp(max=ALPHA_MAX)
+        alpha_w = (opacity[sel, None] * torch.exp(power)).clamp(max=ALPHA_MAX)
         col = (pix[..., 0] - x0).long()
         row = (pix[..., 1] - y0).long()
         inside = (col >= 0) & (col < w) & (row >= 0) & (row < h) & (alpha_w >= ALPHA_CUT)
-        gidx = (torch.arange(n_c, device=dev) + s0)[:, None].expand(-1, offsets.shape[0])
+        gidx = sel[:, None].expand(-1, offsets.shape[0])
         pix_l.append((row * w + col)[inside])
         g_l.append(gidx[inside])
         alpha_l.append(alpha_w[inside])

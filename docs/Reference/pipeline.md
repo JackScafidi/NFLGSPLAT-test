@@ -71,7 +71,9 @@ hifi      scripts/05k_render_hifi.py          THE DELIVERABLE: render.timeline g
                                               at 1920x1080, --resume, mp4 out. Pipeline flags:
                                               --field-texture (the footage field), --helmets (team
                                               shell on the head), --follow --eye-offset 2 -26 10
-                                              --fov 50 (dolly on the smoothed centroid, ~16 s/frame;
+                                              --fov 50 (dolly on the smoothed centroid, ~16 s/frame
+                                              before the culled splatter of Dec 16, which drew
+                                              the field 15-30x faster on CPU: re-time on the PC;
                                               the 34 m camera is 10 s, a 20 m one 50 s); --uniforms
                                               (synthetic kit by region, THE look); --pads (shoulders
                                               out) judged on a frame: negligible at 150 px, off.
