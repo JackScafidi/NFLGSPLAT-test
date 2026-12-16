@@ -144,6 +144,11 @@ def main() -> None:
                     help="draw the football from <play-dir>/ball.json (08y_ball_path.py); the holder's arms carry it "
                          "and the passer throws it (render.carry)")
     ap.add_argument("--throw-hand", default="R", choices=["R", "L"], help="the passer's throwing hand")
+    ap.add_argument("--shadows", action="store_true",
+                    help="cast each body's (and the ball's) shadow from the key light onto the turf, with a contact "
+                         "darkening under planted feet (render.shadow); renders the field and the bodies in two passes")
+    ap.add_argument("--shadow-opacity", type=float, default=None, help="with --shadows: default render.shadow.OPACITY")
+    ap.add_argument("--contact", type=float, default=None, help="with --shadows: default render.shadow.CONTACT")
     ap.add_argument("--no-resume", dest="resume", action="store_false",
                     help="re-render frames whose PNG already exists (default: skip them)")
     args = ap.parse_args()
@@ -412,6 +417,8 @@ def main() -> None:
             s = dataclasses.replace(s, body_pose=tackled_body_pose(s.body_pose, fp[0]),
                                     global_orient=fall_orient(s.global_orient, fp[0], direction=fp[1]))
         verts, joints = placed_body(s, model)
+        if casters is not None:                   # --shadows: what this body casts (posed mesh, ankles)
+            casters.append((verts, faces, joints[[7, 8]]))
         if th is not None and f < throw_release and th[0] >= 0.5:
             hands_at[f] = ball_at_hand(joints, args.throw_hand)
         elif ca is not None and f >= catch_frame:
@@ -509,7 +516,23 @@ def main() -> None:
         if f in hands_at:
             xyz = hands_at[f]                     # in the holder's hands, wherever his arms are
         verts, bfaces, colours = ball_mesh(xyz, v)
+        if casters is not None:
+            casters.append((verts, bfaces, None))
         return tune(mesh_to_gaussians(verts, bfaces, colour=colours))
+
+    casters: list | None = None                   # --shadows: filled per frame by body_batch and ball_batch
+    field_sp = None
+    shadow_kw: dict = {}
+    if args.shadows:
+        from nfl_gsplat.render import shadow as _shadow
+
+        field_sp = st.SceneParams.from_batch(field, device=args.device)   # static: uploaded once
+        if args.shadow_opacity is not None:
+            shadow_kw["opacity"] = args.shadow_opacity
+        if args.contact is not None:
+            shadow_kw["contact"] = args.contact
+        print(f"shadows: key light {tuple(round(x, 2) for x in shd.KEY_LIGHT)}, opacity "
+              f"{shadow_kw.get('opacity', _shadow.OPACITY)}, contact {shadow_kw.get('contact', _shadow.CONTACT)}")
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
     t0 = time.time()
@@ -524,8 +547,12 @@ def main() -> None:
             for s in states:
                 body_batch(s, f)                          # fills the export and the holder's hands
             continue
-        scene = merge([field] + [body_batch(s, f) for s in states] + ([ball_batch(f)] if f in ball else []))
-        sp = st.SceneParams.from_batch(scene, device=args.device)
+        if args.shadows:
+            casters = []
+            movers = [body_batch(s, f) for s in states] + ([ball_batch(f)] if f in ball else [])
+        else:
+            scene = merge([field] + [body_batch(s, f) for s in states] + ([ball_batch(f)] if f in ball else []))
+            sp = st.SceneParams.from_batch(scene, device=args.device)
         if path is not None and f in path:
             R_v, t_v = look_at(*path[f])
         if view_track is not None:
@@ -537,7 +564,19 @@ def main() -> None:
                 bg = torch.from_numpy(_sky.backdrop(np.asarray(K_v, float), np.asarray(R_v, float), np.asarray(t_v, float), args.width, args.height))
             else:
                 bg = (0.06, 0.06, 0.08)
-            img = st.render(sp, K_v, R_v, t_v, crop=(0, 0, args.width, args.height), background=bg)
+            if args.shadows:
+                # pass 1 the field over the backdrop, darkened by the shadows on the ground plane; pass 2 the
+                # bodies and the ball over that (they stand above z = 0, so always in front of the field)
+                crop = (0, 0, args.width, args.height)
+                ground = st.render(field_sp, K_v, R_v, t_v, crop=crop, background=bg)
+                gs = _shadow.shadow_map([(v_, f_) for v_, f_, _a in casters],
+                                        ankles=[a for _v, _f, a in casters if a is not None], **shadow_kw)
+                ground = _shadow.shade_image(ground, gs, K_v, R_v, t_v)
+                movers = [b for b in movers if b is not None and b.num_gaussians]
+                img = (st.render(st.SceneParams.from_batch(merge(movers), device=args.device), K_v, R_v, t_v,
+                                 crop=crop, background=ground) if movers else ground)
+            else:
+                img = st.render(sp, K_v, R_v, t_v, crop=(0, 0, args.width, args.height), background=bg)
         frame = (255 * img.clamp(0, 1).cpu().numpy()).astype(np.uint8)
         if args.post_blur > 0:
             import cv2
