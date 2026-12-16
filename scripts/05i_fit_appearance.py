@@ -22,6 +22,19 @@ shift +0%; 150 it tv 0.05 +4%; 150 it tv 0.05 lr 0.005 +6%. The nuisance is
 what makes the fit beat the median texture; the gain is modest because the
 median texture is a strong baseline at 140-px bodies.
 
+Start-colour sampling, opt-in (render review N1): --visibility z-buffers each
+body with the other bodies placed on the same frame (render.raster) so an arm
+or a player in front no longer paints onto the jersey; --masks MODEL also
+keeps only pixels the film's person masks give to this player
+(segment.person_masks, written by scripts/05w_person_masks.py). Compare the
+printed held-out L1 and greenness with and without before adopting either.
+
+Camera frames. The timeline (and the 05f cache) run on sideline frames; the
+endzone clip's own frame beside sideline frame f is f + clip_offset.json
+(05o). This script has always read the endzone camera and video at frame f;
+--shift-endzone reads them at f + offset instead (unmeasured, so off by
+default). The person masks are read at whichever camera frame the image is.
+
 Runs in the smplx env (SMPL-X forward; torch with CUDA).
 
     python scripts/05i_fit_appearance.py --play-dir <P> --poses <P>/poses_refit.json \\
@@ -108,6 +121,15 @@ def main() -> None:
                     help="keep samples near the frame's turf colour in the start colour")
     ap.add_argument("--only-missing", action="store_true",
                     help="skip players that already have appearance_<pid>.npz in --out-dir")
+    ap.add_argument("--visibility", action="store_true",
+                    help="start colours only from vertices the z-buffer of every body placed on the frame "
+                         "gives to this body (compositing.appearance, render review N1)")
+    ap.add_argument("--masks", default=None, metavar="MODEL",
+                    help="start colours only from pixels <play-dir>/person_masks/MODEL gives to this player "
+                         "(scripts/05w_person_masks.py --model MODEL), eroded by 1 px")
+    ap.add_argument("--shift-endzone", action="store_true",
+                    help="read the endzone camera, video and masks at timeline frame + clip_offset.json "
+                         "(the endzone clip's own frame); default: at the timeline frame, as before")
     ap.add_argument("--eval-shift", type=int, default=30,
                     help="iterations of a 2-parameter shift fitted per HELD-OUT crop with the "
                          "appearance frozen, for both the median texture and the fit; 0 = none")
@@ -118,7 +140,7 @@ def main() -> None:
 
     from nfl_gsplat.compositing import fit_appearance as fa
     from nfl_gsplat.compositing import splat_torch as st
-    from nfl_gsplat.compositing.appearance import (mask_turf, median_colours, roughness,
+    from nfl_gsplat.compositing.appearance import (film_masks, mask_turf, median_colours, roughness,
                                                    smooth_colours, turf_colour,
                                                    vertex_colours_from_view)
     from nfl_gsplat.compositing.mesh_to_gaussians import mesh_to_gaussians
@@ -147,6 +169,29 @@ def main() -> None:
         for f in sorted(cache):
             for pid in cache[f]:
                 frames_of.setdefault(pid, []).append(f)
+    # who is on each frame: the other bodies there occlude this one (--visibility)
+    pids_on: dict[int, list[int]] = {}
+    for pid_, fs_ in frames_of.items():
+        for f_ in fs_:
+            pids_on.setdefault(f_, []).append(pid_)
+    from nfl_gsplat.render.play_timeline import clip_offset
+
+    offset = clip_offset(args.play_dir)
+    cam_shift = {"endzone": offset} if (args.shift_endzone and offset) else {}
+    if offset and not args.shift_endzone and "endzone" in cams:
+        print(f"endzone read at the timeline frame, not its own frame (clip offset {offset:+d}); "
+              "--shift-endzone reads frame + offset")
+    mask_cache = None
+    boxed: dict[str, set] = {}
+    if args.masks:
+        from nfl_gsplat.segment.person_masks import MaskCache
+
+        mask_cache = MaskCache(args.play_dir, args.masks)
+        import pandas as pd
+
+        tdf = pd.read_parquet(args.play_dir / "tracks.parquet", columns=["cam", "frame", "track_id"])
+        tdf = tdf[tdf["track_id"] >= 0]
+        boxed = {c: set(tdf.loc[tdf["cam"] == c, "frame"].astype(int)) for c in cams}
     bodies = [(pid, fs) for pid, fs in frames_of.items() if len(fs) >= MIN_FRAMES]
     if args.only_missing:
         bodies = [(pid, fs) for pid, fs in bodies
@@ -169,6 +214,30 @@ def main() -> None:
             res = model(betas=torch.tensor(betas), body_pose=torch.tensor(body_pose),
                         global_orient=torch.tensor(orient))
         return res.vertices[0].numpy().astype(np.float64) + np.asarray(rec["transl"], float)
+
+    placed_f32: dict[tuple[int, int], np.ndarray] = {}
+    frame_masks: dict = {}                              # (cam, camera frame) -> FrameMasks or None
+
+    def occluders_of(pid, f):
+        """The other bodies placed on frame ``f`` (float32 copies, kept for the run: every body
+        occludes every other on its frames, so each is placed once rather than once per neighbour)."""
+        out = []
+        for q in pids_on.get(f, []):
+            if q == pid:
+                continue
+            if (q, f) not in placed_f32:
+                placed_f32[(q, f)] = placed(q, f).astype(np.float32)
+            out.append((placed_f32[(q, f)], faces))
+        return out
+
+    def owner_of(pid, cam, fc):
+        """The film's ownership of the frame's pixels by ``pid`` (callable over a window), or None."""
+        if mask_cache is None:
+            return None
+        if (cam, fc) not in frame_masks:
+            frame_masks[(cam, fc)] = film_masks(mask_cache, cam, fc, boxed_frames=boxed.get(cam, set()))
+        fm = frame_masks[(cam, fc)]
+        return lambda x0, y0, w, h: fm.labels(x0, y0, w, h) == pid
 
     def crop_l1(colour, obs):
         """Held-out L1 of a body with per-vertex ``colour`` over ``obs``. With
@@ -219,11 +288,12 @@ def main() -> None:
             verts = placed(pid, f)
             for cam in cams:
                 tr = tracks_cam[cam]
-                if tr.conf[f] <= 0:
+                fc = f + cam_shift.get(cam, 0)          # the camera's own frame
+                if (cam in cam_shift and fc >= len(tr.conf)) or tr.conf[fc] <= 0:
                     continue
-                intr, pose = tr.at(f)
+                intr, pose = tr.at(fc)
                 K, R, t = intr.K(), pose.R, pose.t
-                img = reader.get(cam, f)
+                img = reader.get(cam, fc)
                 ob = fa.FrameObs(image=img, K=K, R=R, t=t, vertices=verts)
                 # A body outside the frame, or clipped to a sliver, renders to
                 # background with no gradient and crashes the fit.
@@ -237,8 +307,11 @@ def main() -> None:
                     continue
                 (obs_test if (args.holdout and i % args.holdout == 0) else obs_train).append(ob)
                 if not (args.holdout and i % args.holdout == 0):
-                    sample = vertex_colours_from_view(verts, faces, K, R, t, img,
-                                                      min_facing=args.min_facing)
+                    sample = vertex_colours_from_view(
+                        verts, faces, K, R, t, img, min_facing=args.min_facing,
+                        visibility=args.visibility,
+                        occluders=occluders_of(pid, f) if args.visibility else None,
+                        owner_mask=owner_of(pid, cam, fc))
                     if args.turf_mask:
                         sample = mask_turf(sample, turf_colour(img), dist=TURF_DIST)
                     samples.append(sample.astype(np.float16))
