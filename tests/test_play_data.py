@@ -690,3 +690,18 @@ def test_from_viewer_json_gaze_variants() -> None:
     with pytest.raises(PlayDataError, match=r"(?s)389.*gaze.*bodies"):
         from_viewer_json(doc_bad_frame)
 
+
+
+def test_fractional_clip_offset_round_trips(tmp_path) -> None:
+    """C13: a sub-frame offset is kept, not cast to int (-14.5 used to come back as -14)."""
+    from nfl_gsplat.play_data.schema import PlayDataError
+
+    data = from_viewer_json(viewer_doc(), clip_offset_frames=-14.5)
+    assert data.meta["clip_offset_frames"] == -14.5
+    out_dir = tmp_path / "frac"
+    write(data, out_dir)
+    assert read(out_dir).meta["clip_offset_frames"] == -14.5
+    whole = from_viewer_json(viewer_doc(), clip_offset_frames=np.float64(-15.0))
+    assert whole.meta["clip_offset_frames"] == -15 and isinstance(whole.meta["clip_offset_frames"], int)
+    with pytest.raises(PlayDataError):
+        from_viewer_json(viewer_doc(), clip_offset_frames=float("nan"))

@@ -259,7 +259,7 @@ def make_meta(
     fps: float,
     first_frame: int,
     last_frame: int,
-    clip_offset_frames: int | None = None,
+    clip_offset_frames: float | None = None,
     line_of_scrimmage_x: float | None = None,
     steps: Sequence[Mapping[str, Any]] = (),
     label_limits: Mapping[str, float] | None = None,
@@ -292,7 +292,7 @@ def make_meta(
         "field": FIELD_FRAME,
         "joints": list(JOINTS),
         "cameras": list(CAMERAS),
-        "clip_offset_frames": None if clip_offset_frames is None else int(clip_offset_frames),
+        "clip_offset_frames": _clip_offset_value(clip_offset_frames),
         "line_of_scrimmage_x": None if line_of_scrimmage_x is None else float(line_of_scrimmage_x),
         "steps": steps_out,
         "label_limits": limits_out,
@@ -302,6 +302,18 @@ def make_meta(
 
 def _is_real_number(val: Any) -> bool:
     return isinstance(val, (int, float)) and not isinstance(val, bool) and math.isfinite(val)
+
+
+def _clip_offset_value(val: Any) -> int | float | None:
+    """The endzone clip offset as stored: a whole number stays an int (older files read the same), a
+    sub-frame offset stays a float. It was cast with int(), which turned -14.5 into -14 silently."""
+    if val is None:
+        return None
+    if isinstance(val, np.generic):
+        val = val.item()
+    if not _is_real_number(val):
+        raise PlayDataError(f"clip_offset_frames: got {val!r}, expected a finite number of frames or None.")
+    return int(val) if float(val).is_integer() else float(val)
 
 
 def _is_int(val: Any) -> bool:
@@ -373,9 +385,10 @@ def _validate_meta(meta: Any) -> tuple[int, int, set[str]]:
             f"meta.json keys 'first_frame'/'last_frame': first_frame ({first_frame}) > last_frame ({last_frame}). "
             "Ensure first_frame <= last_frame."
         )
-    if meta["clip_offset_frames"] is not None and not _is_int(meta["clip_offset_frames"]):
+    if meta["clip_offset_frames"] is not None and not _is_real_number(meta["clip_offset_frames"]):
         raise PlayDataError(
-            f"meta.json key 'clip_offset_frames': got {meta['clip_offset_frames']!r}, expected int or None."
+            f"meta.json key 'clip_offset_frames': got {meta['clip_offset_frames']!r}, expected a finite "
+            "number of frames (fractional allowed, C13) or None."
         )
     if meta["line_of_scrimmage_x"] is not None and not _is_real_number(meta["line_of_scrimmage_x"]):
         raise PlayDataError(
