@@ -36,9 +36,14 @@ from __future__ import annotations
 import argparse
 import json
 import shutil
+import sys
 from pathlib import Path
 
 import pandas as pd
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from nfl_gsplat.tracking.relabel import cached_ids, fresh_id  # noqa: E402
 
 
 class ApplyError(RuntimeError):
@@ -78,11 +83,6 @@ def check(df: pd.DataFrame, cam: str, own: int, other: int, *, give_up: bool = F
             f"({lo}-{hi}); relabelling would put two {cam} tracks under id {own} at once. Give one up "
             f"first (--give-up-incumbent), or drop this proposal.")
     return len(clash)
-
-
-def fresh_id(*frames: pd.DataFrame) -> int:
-    """An id no table uses, for a track being moved out of the way rather than deleted."""
-    return max(int(d["global_player_id"].max()) for d in frames) + 1
 
 
 def relabel(df: pd.DataFrame, cam: str, own: int, other: int, *, lo=None, hi=None) -> int:
@@ -153,13 +153,14 @@ def main() -> None:
             print(f"kept {name} as {backup.name}")
 
     moved_t = moved_k = 0
+    taken = cached_ids(P, proposal=blob)     # ids the caches still hold, even where no row carries them
     for r in rows:
         own, oid = int(r["own_id"]), int(r["other_id"])
         lo, hi = interval_of(r, offset)
         if check(tdf, other, own, oid, give_up=args.give_up_incumbent, lo=lo, hi=hi):
             # only the incumbent rows INSIDE the interval are in the way; outside it nothing moves, so
             # the incumbent keeps the id there and the two never share a frame
-            spare = fresh_id(tdf, kdf)
+            spare = fresh_id([tdf, kdf], taken)
             n_t = relabel(tdf, other, spare, own, lo=lo, hi=hi)
             n_k = relabel(kdf, other, spare, own, lo=lo, hi=hi)
             print(f"  {other} {own} gives up the id over {lo}-{hi}: {n_t} track rows and {n_k} keypoint "

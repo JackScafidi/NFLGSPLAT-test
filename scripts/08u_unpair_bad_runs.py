@@ -48,6 +48,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from nfl_gsplat.calibration.cameras_io import load_camera_track  # noqa: E402
 from nfl_gsplat.errors import SetupError  # noqa: E402
 from nfl_gsplat.render.play_timeline import ankle_ground, clip_offset, ground_positions  # noqa: E402
+from nfl_gsplat.tracking.relabel import cached_ids, fresh_id  # noqa: E402
 
 CTRL_M: float = 0.95
 MIN_RUN: int = 4
@@ -160,7 +161,7 @@ def main() -> None:
         E = {p: v for p, v in E.items() if p in args.only}
 
     plan = plan_unpairings(S, E)
-    nxt = max(int(raw["global_player_id"].max()), int(keys["global_player_id"].max())) + 1
+    nxt = fresh_id([raw, keys], cached_ids(P))
     print(f"08u: control {CTRL_M} m, min run {MIN_RUN}, margin {MIN_INTRUDER_M} m x{RATIO}; "
           f"clip offset {offset:+d}; {len(plan)} intervals")
     moved_total = 0
