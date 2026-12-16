@@ -79,6 +79,12 @@ def build_blob(blob: dict, fitted: dict, meta: dict) -> dict:
     return out
 
 
+def camera_fps(cameras_npz: Path) -> float:
+    """The frame rate cameras.npz was written with (02b); 59.94 for an older file without one."""
+    with np.load(cameras_npz, allow_pickle=False) as d:
+        return float(d["fps"]) if "fps" in d.files else 59.94
+
+
 def write_atomic(obj, out: Path) -> None:
     tmp = out.with_suffix(out.suffix + ".tmp")
     with open(tmp, "wb") as fh:
@@ -114,7 +120,8 @@ def main() -> None:
     ap.add_argument("--players-per-batch", type=int, default=SequenceFitConfig.players_per_batch)
     ap.add_argument("--steps", type=int, default=SequenceFitConfig.stage2_steps, help="L-BFGS outer steps, stage 2")
     ap.add_argument("--min-conf", type=float, default=0.3)
-    ap.add_argument("--fps", type=float, default=59.94)
+    ap.add_argument("--fps", type=float, default=None,
+                    help="frame rate for the acceleration report; default cameras.npz's")
     ap.add_argument("--players", type=int, nargs="*", default=None, help="only these player ids")
     ap.add_argument("--no-keypoint-filter", action="store_true", help="skip pose.keypoint_filter.reject_outliers")
     args = ap.parse_args()
@@ -149,6 +156,7 @@ def main() -> None:
     if not blob.get("world"):
         raise SystemExit(f"{refit_path} is not a world-mode pose cache (05f/05p output): nothing to fit")
     tracks = load_camera_track(P / "cameras.npz")
+    fps = args.fps or camera_fps(P / "cameras.npz")
     kp_path = args.keypoints or default_keypoints(P)
     print(f"keypoints: {kp_path.name}")
     kdf = pd.read_parquet(kp_path)
@@ -214,7 +222,7 @@ def main() -> None:
     if not seqs:
         raise SystemExit("no player to fit; " + "; ".join(f"{p}: {w}" for p, w in skipped))
 
-    results = fit_sequences(seqs, cfg, pose_prior_fn=prior_fn, fps=args.fps)
+    results = fit_sequences(seqs, cfg, pose_prior_fn=prior_fn, fps=fps)
     fitted, rows = {}, []
     for pid, s, r in zip(pids, seqs, results):
         betas = r.betas if r.betas is not None else betas_of[pid]

@@ -356,16 +356,19 @@ class _Batch:
         # signal (level l has a node every 2^l records, linearly interpolated): a hierarchical basis
         # (Szeliski 1990) that preconditions the stiff acceleration terms, which plain L-BFGS on
         # per-frame variables propagates one record per iteration.
-        self.M = [T_(_interp_matrix(T, 2 ** lvl)) for lvl in range(max(1, cfg.multires_levels))]
+        # level 0 is the identity: kept as None so it costs nothing (a dense T x T matmul would be O(T^2))
+        self.M = [None] + [T_(_interp_matrix(T, 2 ** lvl)) for lvl in range(1, max(1, cfg.multires_levels))]
+
         def var(*tail):
-            return [torch.zeros((B, m.shape[1]) + tail, dtype=dt, device=dev, requires_grad=True) for m in self.M]
+            return [torch.zeros((B, T if m is None else m.shape[1]) + tail, dtype=dt, device=dev,
+                                requires_grad=True) for m in self.M]
         self.v_bp, self.v_root, self.v_tr = var(21, 3), var(3), var(3)
         self.beta = self.beta0.clone().requires_grad_(True)
         self.pose_prior_fn = None
 
     def _expand(self, vs):
         torch = _torch()
-        return sum(torch.einsum("tn,bn...->bt...", m, v) for m, v in zip(self.M, vs))
+        return sum(v if m is None else torch.einsum("tn,bn...->bt...", m, v) for m, v in zip(self.M, vs))
 
     @property
     def bp(self):

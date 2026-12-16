@@ -206,6 +206,25 @@ def test_two_players_in_one_batch_match_their_separate_fits():
 
 # ---- the stage -------------------------------------------------------------------------------
 
+def test_05z_reads_the_frame_rate_from_cameras_npz(tmp_path):
+    m = _load_05z()
+    np.savez(tmp_path / "a.npz", fps=np.array(29.97))
+    np.savez(tmp_path / "b.npz", K=np.eye(3))
+    assert m.camera_fps(tmp_path / "a.npz") == 29.97
+    assert m.camera_fps(tmp_path / "b.npz") == 59.94
+
+
+def test_the_identity_level_adds_its_variable_directly():
+    cfg = SequenceFitConfig(multires_levels=3)
+    T = 7
+    M = [None] + [torch.as_tensor(_interp_matrix(T, 2 ** lvl)) for lvl in range(1, cfg.multires_levels)]
+    vs = [torch.randn(2, M[i].shape[1] if M[i] is not None else T, 3, dtype=torch.float64) for i in range(3)]
+    dense = sum(torch.einsum("tn,bn...->bt...", torch.as_tensor(_interp_matrix(T, 2 ** i)), v)
+                for i, v in enumerate(vs))
+    fake = type("F", (), {"M": M})()
+    assert torch.allclose(_Batch._expand(fake, vs), dense)
+
+
 def test_05z_player_frames_and_cache_round_trip(tmp_path):
     m = _load_05z()
     assert m.player_frames([10, 14, 20], 2, lambda f: f % 4 == 0) == [10, 12, 14, 16, 20]
