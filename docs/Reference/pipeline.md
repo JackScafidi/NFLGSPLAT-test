@@ -79,6 +79,11 @@ hifi      scripts/05k_render_hifi.py          THE DELIVERABLE: render.timeline g
                                               the 34 m camera is 10 s, a 20 m one 50 s); --uniforms
                                               (synthetic kit by region, THE look); --pads (shoulders
                                               out) judged on a frame: negligible at 150 px, off.
+                                              --profile NAME takes a named look from
+                                              configs/render_profiles.yaml (flags still win);
+                                              --view-camera endzone reads the endzone pose at
+                                              timeline frame + clip_offset.json; frames
+                                              outside that clip are left out (count printed).
                                               A frame's bodies go through ONE batched SMPL-X forward
                                               (play_timeline.placed_bodies, --body-batch 64), not one
                                               per body; --body-batch 1 is the old path bit for bit, a
