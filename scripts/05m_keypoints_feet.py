@@ -25,7 +25,6 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
-import sys
 import time
 from collections import Counter
 from pathlib import Path
@@ -128,6 +127,18 @@ def write_parquet_atomic(rows, out: Path) -> pd.DataFrame:
     return df
 
 
+def default_keypoints(play_dir: Path) -> Path:
+    """The keypoint table the fits read: the per-play fine-tuned detector's (09h,
+    keypoints_2d_ft2.parquet) when it exists, else 05m's, as pipeline_play.sh chooses."""
+    ft2 = Path(play_dir) / "keypoints_2d_ft2.parquet"
+    return ft2 if ft2.is_file() else Path(play_dir) / "keypoints_2d.parquet"
+
+
+def missing_videos(play_dir: Path, cams) -> list[Path]:
+    """The ``<cam>.mp4`` files of ``cams`` that are not in ``play_dir``."""
+    return [Path(play_dir) / f"{c}.mp4" for c in cams if not (Path(play_dir) / f"{c}.mp4").exists()]
+
+
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--play-dir", required=True, type=Path)
@@ -143,7 +154,8 @@ def main(argv=None) -> None:
     ap.add_argument("--limit", type=int, default=0, help="frames per camera (0 = all)")
     ap.add_argument("--min-conf", type=float, default=wb.FootCheck.min_conf)
     ap.add_argument("--reference", type=Path, default=None,
-                    help="05m's keypoints for the ankle cross-check (default <play-dir>/keypoints_2d.parquet)")
+                    help="05m's keypoints for the ankle cross-check (default keypoints_2d_ft2.parquet when it "
+                         "exists, else keypoints_2d.parquet, as pipeline_play.sh's fits)")
     ap.add_argument("--no-reference-check", action="store_true",
                     help="keep feet without comparing the model's ankles with 05m's")
     ap.add_argument("--also-body", action="store_true", help=f"also write <play-dir>/{BODY_FILE}")
@@ -153,9 +165,13 @@ def main(argv=None) -> None:
     import cv2
 
     P = args.play_dir
+    missing = missing_videos(P, args.cams)
+    if missing:
+        raise SystemExit(f"{', '.join(map(str, missing))} missing: put the clip in the play directory, "
+                         "or leave that camera out with --cams")
     reference = None
     if not args.no_reference_check:
-        ref_path = args.reference or P / "keypoints_2d.parquet"
+        ref_path = args.reference or default_keypoints(P)
         if not ref_path.is_file():
             raise SystemExit(f"{ref_path} is missing: run scripts/05m_keypoints_2d.py first, or pass "
                              "--no-reference-check to keep feet without the ankle cross-check.")
@@ -172,9 +188,6 @@ def main(argv=None) -> None:
     t0 = time.time()
     for cam in args.cams:
         video = P / f"{cam}.mp4"
-        if not video.exists():
-            print(f"no {video}", file=sys.stderr)
-            continue
         by_frame = {int(f): g for f, g in df[df["cam"] == cam].groupby("frame")}
         cap = cv2.VideoCapture(str(video))
         n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))

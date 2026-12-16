@@ -334,11 +334,24 @@ def test_the_stage_end_to_end_with_a_fake_model(tmp_path, monkeypatch):
             return np.repeat(k[None], len(boxes), 0), np.repeat(s[None], len(boxes), 0)
 
     monkeypatch.setattr(wb.TopDownWholebody, "from_onnx", classmethod(lambda cls, *a, **kw: Fake()))
-    feet_stage.main(["--play-dir", str(tmp_path), "--cams", "sideline", "endzone",
-                     "--no-reference-check", "--also-body"])
+    with pytest.raises(SystemExit, match="endzone.mp4 missing"):
+        feet_stage.main(["--play-dir", str(tmp_path), "--no-reference-check"])
+    feet_stage.main(["--play-dir", str(tmp_path), "--cams", "sideline", "--no-reference-check", "--also-body"])
     feet = pd.read_parquet(tmp_path / "keypoints_2d_feet.parquet")
     assert sorted(feet.frame.unique()) == [0, 1, 2] and set(feet.joint) == set(wb.FOOT_IDS)
     assert len(feet) == 18
     assert len(pd.read_parquet(tmp_path / "keypoints_2d_wholebody_body.parquet")) == 3 * 17
     with pytest.raises(SystemExit, match="05m_keypoints_2d"):
-        feet_stage.main(["--play-dir", str(tmp_path)])
+        feet_stage.main(["--play-dir", str(tmp_path), "--cams", "sideline"])
+
+
+def test_the_ankle_check_reads_the_keypoints_the_fits_read(tmp_path):
+    assert feet_stage.default_keypoints(tmp_path) == tmp_path / "keypoints_2d.parquet"
+    (tmp_path / "keypoints_2d_ft2.parquet").write_bytes(b"")
+    assert feet_stage.default_keypoints(tmp_path) == tmp_path / "keypoints_2d_ft2.parquet"
+
+
+def test_a_missing_camera_clip_is_named(tmp_path):
+    (tmp_path / "sideline.mp4").write_bytes(b"")
+    assert feet_stage.missing_videos(tmp_path, ["sideline", "endzone"]) == [tmp_path / "endzone.mp4"]
+    assert feet_stage.missing_videos(tmp_path, ["sideline"]) == []
