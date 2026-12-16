@@ -52,6 +52,7 @@ from nfl_gsplat.calibration.ptz_path import (
 )
 from nfl_gsplat.errors import CalibrationError
 
+MISS_SIGMA: float = 10.0           # residual (sigma units) of a transfer that misses the plane
 ANKLE_Z_M: float = 0.08            # the ankle joint above the turf (fit_mono2d.ANKLE_ABOVE_SOLE_M)
 
 
@@ -164,6 +165,11 @@ class _Pairs:
 
     def __len__(self):
         return len(self.f)
+
+    def take(self, keep) -> "_Pairs":
+        k = np.asarray(keep)
+        return _Pairs(f=self.f[k], uv_s=self.uv_s[k], e0=self.e0[k], U=self.U[k], pid=self.pid[k],
+                      Us=None if self.Us is None else self.Us[k], h=self.h)
 
     def side_pixel(self) -> np.ndarray:
         """[N, 2] the sideline foot read through the same kernel at its own (integer) frame."""
@@ -324,7 +330,21 @@ class _Cross:
         self.uv_s = pairs.side_pixel()
 
     def raw(self, x):
-        """[N, 4] unweighted residuals (endzone u, v; sideline u, v) in sigma units, and i0 (endzone)."""
+        """[N, 4] unweighted residuals (endzone u, v; sideline u, v) in sigma units, and i0 (endzone).
+
+        A transfer that misses the plane is an outlier, never a perfect fit: pairs that miss at the round's
+        start are dropped (``valid``); one that starts missing inside a round costs MISS_SIGMA per coordinate."""
+        r, i0 = self._unfilled(x)
+        bad = ~np.isfinite(r).all(axis=1)
+        r[bad] = MISS_SIGMA
+        return r, i0
+
+    def valid(self, x) -> np.ndarray:
+        """[N] pairs whose transfer reaches the plane in front of both cameras at ``x``."""
+        r, _ = self._unfilled(x)
+        return np.isfinite(r).all(axis=1)
+
+    def _unfilled(self, x):
         ps, pe, p, z = self.ps, self.pe, self.p, self.cfg.foot_z
         xs, xe, delta = x[:ps.n], x[self.o_e:self.o_d], x[self.o_d]
         Rs, Cs, fs = ps.cameras(xs, p.f)
@@ -337,8 +357,7 @@ class _Cross:
         r1 = _project_rows(Xs, Re, Ce, fe, Ae, cxe, cye) - uv_e
         Xe = _rays_to_plane(Re, Ce, fe, Ae, cxe, cye, uv_e, z)
         r2 = _project_rows(Xe, Rs, Cs, fs, As, cxs, cys) - self.uv_s
-        r = np.c_[r1, r2] / self.cfg.sigma_feet_px
-        return np.nan_to_num(r, nan=0.0, posinf=0.0, neginf=0.0), i0
+        return np.c_[r1, r2] / self.cfg.sigma_feet_px, i0
 
     def residuals(self, x):
         r, _ = self.raw(x)
@@ -478,7 +497,8 @@ def solve_joint(track_s, track_e, side: Feet, end: Feet, *, offset0: float | Non
     if len(pairs) < cfg.min_pairs:
         raise CalibrationError(f"joint solve: {len(pairs)} cross-view foot pairs at offset {x[-1]:+.2f} "
                                f"(need {cfg.min_pairs}); check the ids (match='ground' re-matches them)")
-    before = float(np.median(_Cross(ps, pe, pairs, cfg, x[-1]).reweight(x_in)))
+    c_in = _Cross(ps, pe, pairs, cfg, x[-1])
+    before = float(np.median(c_in.reweight(x_in)[c_in.valid(x_in)]))
     rounds = []
     cross = None
     for _r in range(cfg.rounds):
@@ -487,6 +507,13 @@ def solve_joint(track_s, track_e, side: Feet, end: Feet, *, offset0: float | Non
         if len(pairs) < cfg.min_pairs:
             raise CalibrationError(f"joint solve: {len(pairs)} cross-view foot pairs at offset {delta0:+.2f}")
         cross = _Cross(ps, pe, pairs, cfg, delta0)
+        ok = cross.valid(x)
+        if not ok.all():
+            pairs = pairs.take(np.flatnonzero(ok))
+            if len(pairs) < cfg.min_pairs:
+                raise CalibrationError(f"joint solve: {len(pairs)} cross-view foot pairs reach the field plane "
+                                       f"at offset {delta0:+.2f} (need {cfg.min_pairs})")
+            cross = _Cross(ps, pe, pairs, cfg, delta0)
         cross.reweight(x)
         lo_d, hi_d = delta0 - cfg.window, delta0 + cfg.window
 
@@ -519,9 +546,12 @@ def solve_joint(track_s, track_e, side: Feet, end: Feet, *, offset0: float | Non
                       transfer_px_after=after, rounds=rounds, scan=scan)
 
 
-def _bootstrap(cross: _Cross, x, cfg: SyncConfig, step: float = 0.02, seed: int = 0):
+def _bootstrap(cross: _Cross, x, cfg: SyncConfig, step: float = 0.005, seed: int = 0):
     """95 % interval of delta: the robust cross cost on a grid of delta (cameras held), re-minimised
-    over bootstrap resamples of players (a player's frames are correlated, so players are the unit)."""
+    over bootstrap resamples of players (a player's frames are correlated, so players are the unit).
+
+    A floor, not a bound: the cameras are held, so their own error is not in it, and on scenes with a
+    paint bias it can exclude the truth. Gate a write on the held-out ruler (``holdout_transfer``)."""
     d0 = float(x[-1])
     lo, hi = max(d0 - 0.4, cross.delta0 - cfg.window), min(d0 + 0.4, cross.delta0 + cfg.window)
     grid = np.arange(lo, hi + 1e-9, step)
@@ -545,3 +575,94 @@ def _bootstrap(cross: _Cross, x, cfg: SyncConfig, step: float = 0.02, seed: int 
         best[b] = grid[int(np.argmin(per_player @ w))]
     q = np.quantile(best, [0.025, 0.975])
     return float(q[0]), float(q[1])
+
+
+# ------------------------------------------------------------------------------------- held-out ruler
+
+def subset(feet: Feet, keep: np.ndarray) -> Feet:
+    k = np.asarray(keep, bool)
+    return Feet(feet.frame[k], feet.pid[k], feet.uv[k])
+
+
+def split_players(side: Feet, frac: float, seed: int = 0) -> np.ndarray:
+    """Sorted sideline ids held out of the solve (a share ``frac`` of them, at least one)."""
+    pids = np.unique(side.pid)
+    if not 0.0 < frac < 1.0 or len(pids) < 2:
+        raise CalibrationError(f"held-out players: need 0 < frac < 1 and two or more ids (frac {frac}, "
+                               f"{len(pids)} ids)")
+    n = max(1, int(round(frac * len(pids))))
+    return np.sort(np.random.default_rng(seed).choice(pids, n, replace=False))
+
+
+def _cam_rows(track, times):
+    """R, C, f, aspect, cx, cy of ``track`` at (fractional) ``times`` through track_interp."""
+    from nfl_gsplat.calibration.track_interp import interpolate_cameras
+
+    K, R, t = interpolate_cameras(track, times)
+    C = -np.einsum("nji,nj->ni", R, t)
+    return R, C, K[:, 0, 0], K[:, 1, 1] / K[:, 0, 0], K[:, 0, 2], K[:, 1, 2]
+
+
+def transfer_px(track_s, track_e, pairs: _Pairs, delta: float, z: float = ANKLE_Z_M) -> np.ndarray:
+    """[N] symmetric transfer (px, the norm of both views' 2-D errors over 2, as the solve's
+    ``reweight``) of each pair through two CameraTracks at offset ``delta``; NaN where it misses the plane."""
+    f = pairs.f.astype(float)
+    Rs, Cs, fs, As, cxs, cys = _cam_rows(track_s, f)
+    g = f + delta
+    Re, Ce, fe, Ae, cxe, cye = _cam_rows(track_e, g)
+    uv_s, uv_e = pairs.side_pixel(), pairs.end_pixel(g)
+    r1 = _project_rows(_rays_to_plane(Rs, Cs, fs, As, cxs, cys, uv_s, z), Re, Ce, fe, Ae, cxe, cye) - uv_e
+    r2 = _project_rows(_rays_to_plane(Re, Ce, fe, Ae, cxe, cye, uv_e, z), Rs, Cs, fs, As, cxs, cys) - uv_s
+    return np.linalg.norm(np.c_[r1, r2], axis=1) / 2.0
+
+
+@dataclass
+class HoldoutTransfer:
+    """Median transfer (px) of held-out players' feet with the old cameras and offset, and the new."""
+
+    before_px: float
+    after_px: float
+    n_pairs: int
+    n_players: int
+
+    @property
+    def improved(self) -> bool:
+        return bool(np.isfinite(self.before_px) and np.isfinite(self.after_px) and self.after_px < self.before_px)
+
+
+def holdout_transfer(old: tuple, new: tuple, side: Feet, end: Feet, held: np.ndarray,
+                     cfg: SyncConfig = SyncConfig()) -> HoldoutTransfer:
+    """Score a joint solve on players it never saw (the "beats what it corrects, measured" ruler).
+
+    ``old`` and ``new`` are ``(track_s, track_e, delta)``. One fixed set of pairs of the ``held`` sideline ids
+    is read at both offsets (the kernel window covers both), so the two medians are over the same feet.
+    With ``match="ground"`` a held foot is paired with the endzone foot ground-matched to it under BOTH
+    the old and the new solution (pairs the two disagree on are left out); with ``"ids"``, the same id."""
+    (ts0, te0, d0), (ts1, te1, d1) = old, new
+    S = subset(side, np.isin(side.pid, held))
+    if cfg.match == "ids":
+        E = subset(end, np.isin(end.pid, held))
+        partner = S.pid.copy()
+    else:
+        E = end
+        p0 = match_by_ground(S, E, ts0, te0, float(d0), z=cfg.foot_z, gate_m=cfg.gate_m)
+        p1 = match_by_ground(S, E, ts1, te1, float(d1), z=cfg.foot_z, gate_m=cfg.gate_m)
+        partner = np.where(p0 == p1, p1, -1)
+    conf = np.minimum(np.asarray(ts0.conf, float), np.asarray(ts1.conf, float))
+    conf_e = np.minimum(np.asarray(te0.conf, float), np.asarray(te1.conf, float))
+
+    def ok_s(fr):
+        return 0 <= fr < len(conf) and conf[fr] > 0
+
+    def ok_e(fr):
+        return 0 <= fr < len(conf_e) and conf_e[fr] > 0
+
+    mid, half = 0.5 * (d0 + d1), 0.5 * abs(d1 - d0) + 0.5
+    pairs = _pairs_for(S, E, partner, mid, half, ok_s, ok_e, cfg.kernel_frames)
+    if not len(pairs):
+        return HoldoutTransfer(float("nan"), float("nan"), 0, len(held))
+    a, b = transfer_px(ts0, te0, pairs, d0, cfg.foot_z), transfer_px(ts1, te1, pairs, d1, cfg.foot_z)
+    ok = np.isfinite(a) & np.isfinite(b)
+    if not ok.any():
+        return HoldoutTransfer(float("nan"), float("nan"), 0, len(held))
+    return HoldoutTransfer(float(np.median(a[ok])), float(np.median(b[ok])), int(ok.sum()), len(held))

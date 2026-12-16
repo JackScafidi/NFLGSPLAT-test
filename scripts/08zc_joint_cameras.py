@@ -17,9 +17,16 @@ START. ``--offset`` if given; otherwise clip_offset.json's sub-frame ``offset_fr
 whole-frame ``offset`` when 05o refused the sub-frame one, said so in the output); with no
 clip_offset.json the solve scans whole frames on ground distance first.
 
+HELD OUT. A share of the sideline's players (``--holdout-frac``, 20 %) is left out of the solve, and
+their feet are scored afterwards on one fixed set of pairs with the old cameras and offset and with the
+new ones (``joint_sync.holdout_transfer``). The transfer error of the players the solve did use is
+printed too, but it is what the solve minimises, so it drops by construction and decides nothing.
+
 APPLY. The repo rule "a correction must beat what it corrects, measured": ``--apply`` writes only if
-the median transfer error drops, the interval is narrower than 0.5 frame, and each camera's median
-ground slide stays at or below ``--max-slide-px`` (3 px). Otherwise, or when the solve finds no
+the held-out players' median transfer error drops, the interval is narrower than 0.5 frame (a sanity
+check: it holds the cameras, so it is a floor, not a bound), and each camera's median ground slide stays
+at or below ``--max-slide-px`` (3 px, a safety bound). The written solve is the one the held-out players
+scored. Otherwise, or when the solve finds no
 answer, it refuses (exit 2, "REFUSED") and leaves every file untouched. On a write the original
 cameras.npz is kept as cameras_before_joint.npz (an existing backup is never overwritten), cameras.npz
 is replaced atomically (other cameras written back as they were), and clip_offset.json is rewritten
@@ -29,7 +36,7 @@ its other fields (05o's curve, fps, ...) are kept.
 
 USAGE (nflgsplat env):
   python scripts/08zc_joint_cameras.py --play-dir P [--offset F] [--match ids|ground] [--min-pairs 200]
-         [--sigma-feet-px 4] [--max-slide-px 3] [--apply]
+         [--sigma-feet-px 4] [--max-slide-px 3] [--holdout-frac 0.2] [--apply]
 """
 from __future__ import annotations
 
@@ -44,7 +51,8 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from nfl_gsplat.calibration.cameras_io import load_camera_track  # noqa: E402
-from nfl_gsplat.calibration.joint_sync import SyncConfig, feet_from_keypoints, solve_joint  # noqa: E402
+from nfl_gsplat.calibration.joint_sync import (SyncConfig, feet_from_keypoints, holdout_transfer,  # noqa: E402
+                                               solve_joint, split_players, subset)
 from nfl_gsplat.calibration.ptz_path import ground_slide_px  # noqa: E402
 from nfl_gsplat.errors import CalibrationError, SetupError  # noqa: E402
 from nfl_gsplat.pose.clip_offset import (OFFSET_FILE, load_clip_offset, load_clip_offset_frames,  # noqa: E402
@@ -91,6 +99,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--max-slide-px", type=float, default=3.0,
                     help="--apply refuses when a camera's median ground slide against the measured cameras "
                          "exceeds this")
+    ap.add_argument("--holdout-frac", type=float, default=0.2,
+                    help="share of the sideline's players left out of the solve and scored after it")
     ap.add_argument("--apply", action="store_true",
                     help="rewrite cameras.npz (original kept as " + BACKUP + ") and clip_offset.json")
     args = ap.parse_args(argv)
@@ -136,7 +146,12 @@ def main(argv: list[str] | None = None) -> int:
 
     cfg = SyncConfig(match=args.match, min_pairs=args.min_pairs, sigma_feet_px=args.sigma_feet_px)
     try:
-        res = solve_joint(tracks["sideline"], tracks["endzone"], side, end, offset0=offset0, fps=fps, cfg=cfg)
+        held = split_players(side, args.holdout_frac)
+        train_s = subset(side, ~np.isin(side.pid, held))
+        train_e = subset(end, ~np.isin(end.pid, held)) if args.match == "ids" else end
+        print(f"joint: {len(held)} of {len(np.unique(side.pid))} sideline players held out of the solve")
+        res = solve_joint(tracks["sideline"], tracks["endzone"], train_s, train_e, offset0=offset0, fps=fps,
+                          cfg=cfg)
     except CalibrationError as exc:
         print(f"REFUSED: the joint solve found no answer ({exc}); cameras.npz and clip_offset.json untouched")
         return 2
@@ -148,11 +163,20 @@ def main(argv: list[str] | None = None) -> int:
         print(f"joint: round {i}: {d0:+.3f} -> {d1:+.3f} frames, {n} pairs, median transfer {px:.2f} px")
     print(f"joint: offset after {res.offset:+.3f} frames ({res.offset / fps:+.4f} s), 95 % {lo:+.3f} .. {hi:+.3f} "
           f"(width {hi - lo:.3f}); {res.n_pairs} cross-view pairs ({args.match})")
-    print(f"joint: median symmetric transfer {res.transfer_px_before:.2f} -> {res.transfer_px_after:.2f} px")
+    print(f"joint: median symmetric transfer of the solved players {res.transfer_px_before:.2f} -> "
+          f"{res.transfer_px_after:.2f} px (what the solve minimises; not the gate)")
+    d_old = offset0 if offset0 is not None else float(res.scan_best)
+    ho = holdout_transfer((tracks["sideline"], tracks["endzone"], d_old), (res.track_s, res.track_e, res.offset),
+                          side, end, held, cfg)
+    print(f"joint: held-out players ({ho.n_players}, {ho.n_pairs} pairs): median transfer {ho.before_px:.2f} px "
+          f"with the old cameras at {d_old:+.3f} -> {ho.after_px:.2f} px with the new at {res.offset:+.3f}")
 
     reasons = []
-    if not res.transfer_px_after < res.transfer_px_before:
-        reasons.append(f"transfer error did not drop ({res.transfer_px_before:.2f} -> {res.transfer_px_after:.2f} px)")
+    if ho.n_pairs == 0:
+        reasons.append("no held-out player is seen in both views around the offset; the ruler cannot be measured")
+    elif not ho.improved:
+        reasons.append(f"the held-out players' transfer error did not drop ({ho.before_px:.2f} -> "
+                       f"{ho.after_px:.2f} px)")
     if not hi - lo < MAX_INTERVAL_FRAMES:
         reasons.append(f"the offset's 95 % interval is {hi - lo:.3f} frames wide (needs < {MAX_INTERVAL_FRAMES:g})")
     new = {"sideline": res.track_s, "endzone": res.track_e}
@@ -187,7 +211,9 @@ def main(argv: list[str] | None = None) -> int:
         offset_frames_interval_level=0.95, offset_frames_method="joint", subframe_refused=None,
         joint={"offset_before": whole0, "offset_frames_before": frac0, "start": offset0, "match": args.match,
                "n_pairs": int(res.n_pairs), "transfer_px_before": float(res.transfer_px_before),
-               "transfer_px_after": float(res.transfer_px_after)})
+               "transfer_px_after": float(res.transfer_px_after), "holdout_players": int(ho.n_players),
+               "holdout_pairs": int(ho.n_pairs), "holdout_transfer_px_before": float(ho.before_px),
+               "holdout_transfer_px_after": float(ho.after_px)})
     out = write_clip_offset(P, whole1, **fields)
     if whole0 is not None and whole1 != whole0:
         print(f"joint: the whole-frame offset changes {whole0:+d} -> {whole1:+d} (08i --lag reads it)")

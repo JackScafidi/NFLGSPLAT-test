@@ -146,6 +146,8 @@ def test_apply_writes_cameras_backup_and_offset_keeping_the_rest(play, capsys):
     assert lo <= doc["offset_frames"] <= hi and hi - lo < 0.5
     assert doc["curve"] == {"-3": [0.2, 400]} and doc["speed_min"] == 3.0 and doc["fps"] == pytest.approx(FPS)
     assert doc["joint"]["offset_frames_before"] == pytest.approx(-3.1) and doc["joint"]["offset_before"] == -3
+    assert doc["joint"]["holdout_players"] >= 1 and doc["joint"]["holdout_pairs"] > 0
+    assert doc["joint"]["holdout_transfer_px_after"] < doc["joint"]["holdout_transfer_px_before"]
     # a second apply keeps the first backup, the one true original
     assert _load().main(["--play-dir", str(P), "--apply"]) in (0, 2)
     assert (P / "cameras_before_joint.npz").read_bytes() == cams_before

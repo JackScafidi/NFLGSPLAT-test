@@ -174,3 +174,29 @@ def test_too_few_pairs_is_refused(play):
 def test_a_duplicate_foot_is_refused():
     with pytest.raises(CalibrationError):
         js.Feet(np.array([0, 0]), np.array([3, 3]), np.zeros((2, 2)))
+
+
+def test_the_held_out_ruler_scores_the_same_feet_and_prefers_the_true_offset(play):
+    held = js.split_players(play["side"], 0.3)
+    assert 1 <= len(held) < len(np.unique(play["side"].pid))
+    truth = (play["tr_s"], play["tr_e"], play["delta"])
+    off = (play["tr_s"], play["tr_e"], play["delta"] + 0.3)
+    better = js.holdout_transfer(off, truth, play["side"], play["end"], held)
+    worse = js.holdout_transfer(truth, off, play["side"], play["end"], held)
+    assert better.improved and not worse.improved and better.n_pairs == worse.n_pairs > 50
+    assert better.before_px == pytest.approx(worse.after_px)
+    g = js.holdout_transfer(off, truth, play["side"], play["end"], held, js.SyncConfig(match="ground"))
+    assert g.improved and g.n_pairs > 50
+
+
+def test_a_pair_whose_transfer_misses_the_plane_is_an_outlier_not_a_perfect_fit(play):
+    cfg = js.SyncConfig()
+    ps, pe = PtzPath(play["ms"], PathConfig()), PtzPath(play["me"], PathConfig())
+    d0 = float(np.round(play["delta"]))
+    pairs = js._pairs_for(play["side"], play["end"], play["side"].pid, d0, 0.5, js._solved(play["ms"]),
+                          js._solved(play["me"]), cfg.kernel_frames)
+    pairs.Us[0] = -1e7          # a sideline foot far above the horizon: its ray never reaches the field
+    cross = js._Cross(ps, pe, pairs, cfg, d0)
+    x = np.concatenate([ps.x0(), pe.x0(), [d0]])
+    assert not cross.valid(x)[0] and cross.valid(x)[1:].all()
+    assert np.all(cross.raw(x)[0][0] == js.MISS_SIGMA)
