@@ -17,7 +17,6 @@ smplx env (it needs the SMPL-X body model for each player's rest skeleton).
 from __future__ import annotations
 
 import argparse
-import json
 import pickle
 import sys
 import time
@@ -62,7 +61,9 @@ def main() -> None:
         off_path = P / "clip_offset.json"
         if not off_path.exists():
             raise SystemExit(f"{off_path} is missing: run scripts/05o_clip_offset.py first, or pass --offset")
-        offset = int(json.loads(off_path.read_text())["offset"])
+        from nfl_gsplat.render.play_timeline import clip_offset  # the one reader of clip_offset.json
+
+        offset = clip_offset(P)
     contacts = None
     if not args.no_contacts:
         cpath = args.contacts or P / "contacts.parquet"
