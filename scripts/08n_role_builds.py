@@ -23,7 +23,7 @@ from nfl_gsplat.calibration.cameras_io import load_camera_track
 from nfl_gsplat.identity.exclusive import is_placeholder
 from nfl_gsplat.identity.roles import (POSITION_BUILDS, apply_role_builds, assign_roles, formation_frame,
                                        inherit_roles, line_of_scrimmage, position_builds, presnap_summary,
-                                       roles_from_roster, snap_frame, track_ends, WINDOW_BEFORE, WINDOW_MARGIN)
+                                       roles_from_roster, snap_frame, track_ends, MIN_FRAMES, WINDOW_BEFORE, WINDOW_MARGIN)
 from nfl_gsplat.render.play_timeline import ankle_ground, ground_positions
 from nfl_gsplat import settings
 
@@ -51,6 +51,8 @@ def main() -> None:
     if snap is None:
         raise SystemExit("no snap found: the bodies never start moving together")
     settled = formation_frame(ground, fps=fps)
+    if settled is not None and snap - WINDOW_MARGIN - settled < MIN_FRAMES:
+        settled = None      # bodies that only stand still around or after the snap are not the formation
     lo = max(min(ground), snap - WINDOW_BEFORE) if settled is None else settled
     window = (lo, snap - WINDOW_MARGIN)
     summary = presnap_summary(ground, df, window)
