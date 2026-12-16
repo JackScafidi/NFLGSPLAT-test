@@ -3,7 +3,10 @@
 Status: design, 2026-09-03. Built (05i, compositing.fit_appearance), measured
 (gain over the plain median about zero, 2026-09-04: [finding](Findings/pipeline-and-versions/2026-09-05-play-2s-right-edge-appearance-joints-from-geometry-exclusions.md))
 and removed from the code on 2026-12-16; the render wears synthetic uniforms
-(render.uniform).
+(render.uniform). That measurement's endzone observations missed the body
+(play 1's endzone camera was 40-60 px off the players until 2026-09-09, and 05i
+never applied the clip offset), so it is weak evidence about the fit itself;
+the removal rests on the uniforms decision. The code is in git history.
 
 ## What exists, and what it is not
 
