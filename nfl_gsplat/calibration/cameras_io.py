@@ -3,7 +3,7 @@
 Calibration is per-frame (cameras pan/tilt/zoom during a play). A
 :class:`CameraTrack` holds per-frame K/R/t for one camera; ``cameras.npz`` packs
 all cameras of a play. ``.at(frame)`` returns the (CameraIntrinsics, CameraPose)
-for a given frame; ``.at(frame, strict=True)`` refuses one outside the track, and
+for a given frame and refuses one outside the track (skip those with ``.in_range``);
 ``.at_clamped(frame)`` is the old clamp, by name. Produced by scripts/02_autocalibrate.py (or the manual 02b fallback); consumed by every 3D stage.
 """
 from __future__ import annotations
