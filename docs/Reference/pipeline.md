@@ -54,9 +54,15 @@ fit       scripts/05i_fit_appearance.py       per-body Gaussian colour/scale/opa
                                               splatter; fit_appearance), held-out L1 vs the median
                                               texture printed per body -> <play>/appearance/
 field     scripts/05l_field_from_footage.py   every 4th calibrated frame of each camera warped onto
-                                              the ground plane, person boxes masked, per-texel median
-                                              (players move out), procedural field colour-matched
-                                              where the cameras never looked -> <play>/field_texture.npz
+                                              the ground plane, person boxes and a shadow footprint
+                                              round each foot (1.5 m disc + lobes measured from the
+                                              play) masked, per-texel shortest half (players and
+                                              shadows move out), holes where someone stood all play
+                                              filled from the turf around them with the paint redrawn,
+                                              procedural field colour-matched where the cameras never
+                                              looked -> <play>/field_texture.npz (prints the shadow
+                                              azimuths for the key light; --gain-compensate evens the
+                                              two cameras, --prefilter anti-aliases near the camera)
                                               and a PNG in diag: LOOK -- the footage's goal line,
                                               numerals and end zone must sit on the drawn ones (this
                                               caught play 2's 80-yard frame error)
