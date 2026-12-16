@@ -183,8 +183,9 @@ def warp_frame(image, K, R, t, *, res_m: float, extent=None, min_px2: float = MI
         with np.errstate(divide="ignore", invalid="ignore"):
             lam = np.where(valid, 0.5 * np.log2(np.maximum(px2, 1.0)), 0.0)
         lam = np.clip(np.nan_to_num(lam), 0.0, max(0.0, np.floor(np.log2(min(ih, iw))) - 3))
-        # A coarse level's sample reaches 2^lam pixels out: not past the frame edge.
-        reach = 2.0 ** lam
+        # A coarse level's sample reaches 2^lam pixels out: not past the frame edge. A fractional lam also
+        # blends in the next level up (weight lam - floor), whose sample reaches 2^ceil(lam).
+        reach = 2.0 ** np.ceil(lam)
         valid &= (u >= reach - 1) & (u <= iw - reach) & (v >= reach - 1) & (v <= ih - reach)
         warped = np.clip(np.rint(_warp_mip(img, M, (w, h), lam, cv2.INTER_LINEAR)), 0, 255).astype(np.uint8)
     else:
