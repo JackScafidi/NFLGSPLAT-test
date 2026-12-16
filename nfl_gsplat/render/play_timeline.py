@@ -1,4 +1,4 @@
-"""Build a play's timeline from its play-dir (shared by 05k and 05i).
+"""Build a play's timeline from its play-dir (shared by 05k, 07l and the probes).
 
 Everything here needs the play-dir's cameras, tracks and pose caches, and the
 SMPL-X model for the single-view poses' world orientation; the pure parts
