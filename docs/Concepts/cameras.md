@@ -16,11 +16,13 @@ Both cameras' position, orientation and lens on every frame, and the time offset
 - The sideline camera is solved from the painted yard lines, then refined frame by frame.
 - The endzone camera is solved on its own paint (`scripts/08l`).
 - The endzone clip is offset from the sideline clip (play 1: -15 frames), measured from moving players (`scripts/05o`).
+- Cameras are pinhole unless `08e --lens` measures the lens's radial distortion from the painted yard lines (plumb lines; off by default, not yet measured on footage). The lens is stored per clip, following each frame's zoom, in `cameras.npz` and `lens.json`, and every projection path reads it (`utils/lens.py`).
 - The joint solve keeps the camera at least 1 m above the field, so a mirrored hash labeling can't fit a camera under the turf ([0015](../Decisions/0015-camera-above-the-field.md)).
 
 ## Where in the code
 
-- `nfl_gsplat/calibration/`: `from_paint.py`, `endzone_paint.py`, `joint_solve.py`, `cameras_io.py`
+- `nfl_gsplat/calibration/`: `from_paint.py`, `endzone_paint.py`, `joint_solve.py`, `cameras_io.py`, `lens_fit.py`
+- `nfl_gsplat/utils/lens.py`: the lens model
 - `scripts/08_reconstruct_all22.py`, `08e_refine_cameras.py`, `08d_field_offset.py`, `08l_endzone_paint.py`
 - `nfl_gsplat/pose/clip_offset.py`: the clip offset
 

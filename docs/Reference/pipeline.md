@@ -26,6 +26,9 @@ refine    scripts/08e_refine_cameras.py       every frame's camera onto the pain
                                               (calibration.refine_paint: rotation + focal per frame,
                                               centre fixed, deltas smoothed along the track); play 1
                                               grid 9.5 -> 4.0 px, jitter p95 0.10 deg
+                                              --lens (off by default): first measures the lens's
+                                              radial distortion from the paint, refines on undistorted
+                                              paint, writes lens.json (calibration.lens_fit)
 shift     scripts/08d_field_offset.py --no-rows --apply
                                               reads the painted NUMERALS through the camera and
                                               votes the 5-yard shift -> cameras in the rule-book

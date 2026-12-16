@@ -14,6 +14,12 @@ Each segment is assigned to its nearest projected line at the start of a
 round and the assignment is redone once after convergence. A frame with too
 few segments keeps its camera; a refinement that does not lower the
 distance is discarded.
+
+LENS. With a ``lens_model`` (calibration.lens_fit, measured from the paint
+with the camera's pose out of the picture) every frame's detected segments
+are undistorted with that frame's (k1, k2) first, so the pinhole camera is
+solved on paint that is straight again, and the returned track carries the
+lens. Without one the refinement is the pinhole one, unchanged.
 """
 from __future__ import annotations
 
@@ -203,16 +209,61 @@ def _smooth_deltas(rotvecs, log_f, *, window: int):
     return np.stack([sm(rv[:, d]) for d in range(3)], 1), sm(lf)
 
 
+def estimate_lens(video_path, track, *, every: int = 10, zoom: bool = True,
+                  player_boxes_by_frame=None, log: bool = True):
+    """The clip's lens from its painted yard lines (calibration.lens_fit), sampled
+    every ``every``-th frame with a camera. Returns ``(LensFit, accepted)``; the
+    caller applies the lens only when ``accepted`` (the fit straightened the paint
+    measurably). Raises CalibrationError when no frame shows a long enough line."""
+    import cv2
+
+    from nfl_gsplat.calibration import lens_fit as lf
+    from nfl_gsplat.errors import CalibrationError
+
+    frames = [int(f) for f in np.flatnonzero(track.conf > 0)][::max(1, int(every))]
+    cap = cv2.VideoCapture(str(video_path))
+    groups, used = [], 0
+    for f in frames:
+        cap.set(cv2.CAP_PROP_POS_FRAMES, f)
+        ok, img = cap.read()
+        if not ok:
+            continue
+        boxes = None if player_boxes_by_frame is None else player_boxes_by_frame.get(f)
+        g = lf.sample_paint_lines(img, track.K[f], track.R[f], track.t[f], player_boxes=boxes)
+        used += bool(g)
+        groups.extend(g)
+    cap.release()
+    if not groups:
+        raise CalibrationError(f"lens: no yard line long enough to measure a bend on {len(frames)} sampled "
+                               f"frames of {video_path}; run without --lens (pinhole cameras).")
+    fit = lf.fit_lens(groups, track.width, track.height, zoom=zoom, n_frames=used)
+    ok = lf.accept(fit)
+    if log:
+        lm = fit.lens
+        _LOG.info("lens: lam1 %.4f slope %.4f over %d lines on %d frames; paint straightness %.2f -> %.2f px; %s",
+                  lm.lam1, lm.slope, fit.n_groups, used, fit.before_px, fit.after_px,
+                  "APPLIED" if ok else "refused (not measurably straighter, or at a bound)")
+    return fit, ok
+
+
 def refine_track(video_path, track, *, cfg=None, player_boxes_by_frame=None, log_every: int = 100,
-                 smooth_frames: int = SMOOTH_FRAMES, orient_tol_deg=None):
+                 smooth_frames: int = SMOOTH_FRAMES, orient_tol_deg=None, lens_model=None):
     """Every frame of a CameraTrack refined to the paint, the per-frame
     rotation and focal deltas smoothed along the track (the camera pans
     smoothly; the lines do not pin every rotation). Frames with too few
-    segments take the smoothed delta of their neighbours. Returns
-    ``(CameraTrack, per-frame after_px)``."""
+    segments take the smoothed delta of their neighbours. With ``lens_model``
+    (see the module doc) the segments are undistorted first and the track
+    returned carries that lens. Returns ``(CameraTrack, per-frame after_px)``."""
     import cv2
 
     from nfl_gsplat.calibration.cameras_io import CameraTrack
+    from nfl_gsplat.calibration.lens_fit import undistort_segments
+
+    # A track that already has a lens (08e run again on its own output) is refined on
+    # undistorted paint too, or its pinhole would re-absorb the bend.
+    lens_model = lens_model if lens_model is not None else track.lens
+    if lens_model is not None and lens_model.is_zero:
+        lens_model = None
     from nfl_gsplat.calibration.field_detect import FieldDetectConfig, detect_lines
     from nfl_gsplat.calibration.grid_fit import GRID_VERTICAL_DEG, detect_segments_any
 
@@ -238,6 +289,8 @@ def refine_track(video_path, track, *, cfg=None, player_boxes_by_frame=None, log
                                        orient_tol_deg)
         else:
             segs = detect_lines(img, cfg, boxes)
+        if lens_model is not None:
+            segs = undistort_segments(segs, K[f], lens_model.k(float(K[f][0, 0]), track.width, track.height))
         segs_by_frame[f] = segs
         res = refine_frame(segs, K[f], R[f], t[f])
         if res.applied:
@@ -261,4 +314,5 @@ def refine_track(video_path, track, *, cfg=None, player_boxes_by_frame=None, log
     _LOG.info("refine: %d of %d frames refined; smoothed over %d frames; median after %.1f px",
               n_applied, len(frames), smooth_frames, float(np.nanmedian(after)))
     return CameraTrack(K=K, R=R, t=t, conf=track.conf.copy(), width=track.width,
-                       height=track.height, lens=track.lens), after
+                       height=track.height,
+                       lens=lens_model if lens_model is not None else track.lens), after
