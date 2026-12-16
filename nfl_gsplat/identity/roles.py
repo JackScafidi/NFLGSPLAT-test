@@ -19,6 +19,7 @@ sideline box's height over width (a stance is wider than it is tall).
 from __future__ import annotations
 
 import numpy as np
+from nfl_gsplat.identity.names import is_named, is_placeholder
 
 STATIC_MPS: float = 0.5
 MOVING_FRAC: float = 0.4          # the snap: fewer than this fraction of bodies still static ...
@@ -208,7 +209,7 @@ def roles_from_roster(merged: dict, roster_df) -> dict:
     out = {}
     for pid, p in merged.items():
         name = str(getattr(p, "player", ""))
-        if name.startswith("P") and name[1:].isdigit():
+        if is_placeholder(name):
             continue
         role = pos.get((str(getattr(p, "team", "")), name))
         if role in POSITION_BUILDS:
@@ -281,7 +282,7 @@ def apply_role_builds(merged: dict, roles: dict, builds: dict | None = None) -> 
     for pid, role in roles.items():
         key = pid if pid in merged else str(pid)
         p = merged.get(key)
-        if p is None or not str(getattr(p, "player", "")).startswith("P"):
+        if p is None or is_named(p):
             continue
         h, kg = builds.get(role, POSITION_BUILDS["DB"])
         h, lb = float(h), float(kg) / 0.4536

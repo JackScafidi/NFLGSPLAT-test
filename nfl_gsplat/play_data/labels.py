@@ -68,7 +68,7 @@ def labels(data: PlayData, limits: Mapping[str, float] | None = None) -> pd.Seri
                         .reset_index(drop=True)
                         .merge(big_keys.assign(_replaced=True), on=key_cols, how="left", sort=False)
                     )
-                    replaced_mask = flagged["_replaced"].fillna(False).to_numpy(dtype=bool)
+                    replaced_mask = flagged["_replaced"].eq(True).to_numpy(dtype=bool)
 
     gap_arr = joints[list(GAP_COLUMNS)].to_numpy(dtype=np.float64)
     gap_cov_arr = joints[list(GAP_COV_COLUMNS)].to_numpy(dtype=np.float64)

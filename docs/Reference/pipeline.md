@@ -49,10 +49,6 @@ refit     scripts/05f_refit_fused.py          SMPL-X params refit to the fused j
 refit_mono scripts/05p_refit_mono.py         one-view bodies (no fused record) refit to the sideline's
                                               2-D keypoints, feet on the turf (pose.fit_mono2d); merged
                                               into poses_refit.json, the 05f cache kept as _fused.json
-fit       scripts/05i_fit_appearance.py       per-body Gaussian colour/scale/opacity fitted to the
-                                              footage (compositing.splat_torch, sparse differentiable
-                                              splatter; fit_appearance), held-out L1 vs the median
-                                              texture printed per body -> <play>/appearance/
 field     scripts/05l_field_from_footage.py   every 4th calibrated frame of each camera warped onto
                                               the ground plane, person boxes masked, per-texel median
                                               (players move out), procedural field colour-matched
@@ -65,9 +61,7 @@ hifi      scripts/05k_render_hifi.py          THE DELIVERABLE: render.timeline g
                                               stance, SLERP between posed frames, tilt clamped 35 deg,
                                               view-aware de-duplication: a one-view id within 4 m
                                               along its camera's depth axis of a two-view id is the
-                                              same man); --stitch joins fragments (tracking.stitch)
-                                              so a player keeps one id and texture -- OFF until the
-                                              harness says the joins are right; sparse GPU splatter
+                                              same man); sparse GPU splatter
                                               at 1920x1080, --resume, mp4 out. Pipeline flags:
                                               --field-texture (the footage field), --helmets (team
                                               shell on the head), --follow --eye-offset 2 -26 10
@@ -75,8 +69,8 @@ hifi      scripts/05k_render_hifi.py          THE DELIVERABLE: render.timeline g
                                               the 34 m camera is 10 s, a 20 m one 50 s); --uniforms
                                               (synthetic kit by region, THE look); --pads (shoulders
                                               out) judged on a frame: negligible at 150 px, off
-render    scripts/05d_render_play.py          preview, world mode: bodies at the fused placement with the
-                                              fitted appearance (--fitted-appearance); CPU preview
+render    scripts/05d_render_play.py          preview, world mode: bodies at the fused placement in the
+                                              colours sampled from the footage (median); CPU preview
                                               splatter; --ply-dir writes scene PLYs for 05h (gsplat)
 ```
 `bash scripts/pipeline_play.sh <play-dir> <side.mp4> <end.mp4> <los-yards> [--fresh] [--from-paint]`

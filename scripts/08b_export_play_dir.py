@@ -172,8 +172,8 @@ def main() -> None:
     ap.add_argument("--endzone", default="002_Endzone_KC_2-20_BLT_24.mp4")
     ap.add_argument("--out", type=Path, required=True, help="play-dir to write")
     ap.add_argument("--cameras", type=Path, default=None,
-                    help="a cameras.npz with per-frame tracks for both views (08e refine, 08h endzone from "
-                         "the footage) used instead of --recon's sparse solves interpolated; the "
+                    help="a cameras.npz with per-frame tracks for both views (08e refine, 08l endzone on its "
+                         "paint) used instead of --recon's sparse solves interpolated; the "
                          "interpolation was measured to invent metres of endzone motion (play 2)")
     ap.add_argument("--model", default="yolov8m.pt")
     ap.add_argument("--fps", type=float, default=59.94)

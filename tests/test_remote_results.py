@@ -24,7 +24,6 @@ def test_public_render_command(tmp_path):
         assert flag in cmd
     assert value(cmd, "--play-dir") == str(tmp_path)
     assert value(cmd, "--out-dir") == str(tmp_path / "render_public")
-    assert not Path(value(cmd, "--appearance")).exists()
     assert "--gait" not in rs.render_command("py", tmp_path, {"GAIT": "0"})
     rs.check_render(cmd, "timeline: 300 frames\n")
 
@@ -52,7 +51,7 @@ def test_a_footage_field_in_the_command_or_log_is_unsafe(tmp_path, extra, log):
         rs.check_render([*rs.render_command("py", tmp_path, {}), *extra], log)
 
 
-@pytest.mark.parametrize("flag", ["--uniforms", "--no-resume", "--appearance"])
+@pytest.mark.parametrize("flag", ["--uniforms", "--no-resume"])
 def test_a_safeguard_missing_from_the_command_is_unsafe(tmp_path, flag):
     cmd = rs.render_command("py", tmp_path, {})
     cmd.remove(flag)
@@ -60,11 +59,10 @@ def test_a_safeguard_missing_from_the_command_is_unsafe(tmp_path, flag):
         rs.check_render(cmd, "")
 
 
-def test_an_existing_appearance_folder_is_unsafe(tmp_path):
-    cmd = rs.render_command("py", tmp_path, {})
-    Path(value(cmd, "--appearance")).mkdir()
-    with pytest.raises(rs.Unsafe, match="appearance"):
-        rs.check_render(cmd, "")
+def test_the_renderer_loads_no_colours_fitted_from_footage():
+    """The public render's colours are kits by team: 05k has no fitted-appearance path to load footage from."""
+    src = (REPO / "scripts" / "05k_render_hifi.py").read_text(encoding="utf-8")
+    assert "appearance_" not in src and '"--appearance"' not in src
 
 
 def test_measures_keep_only_named_whole_play_fields():

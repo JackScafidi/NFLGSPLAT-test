@@ -16,7 +16,6 @@
 #   check     scripts/08d --los-yards (prints rulers, LOS)            -> field_offset.json
 #   endzone_paint scripts/08l (the endzone camera on ITS paint: yard lines, hash columns, mount solved) -> cameras.npz
 #             (the from-players camera sat 40-85 px off the paint on play 1; original kept as cameras_endzone_players.npz)
-#   endzone_track scripts/08h (endzone camera from the footage's motion) -> cameras.npz  [ENDZONE_TRACK=1 only; loses on triangulation]
 #   link      scripts/08b --cameras --pairing track --pair-gap 0       -> tracks.parquet (camera tracks keep ids)
 #   split     scripts/08k per-camera tracks cut where the kit changes for good -> tracks.parquet (+ _unsplit kept)
 #   identity  scripts/08c OCR -> 08i pairing by number/kit -> 08c --from-cache  -> tracks_identity.parquet, identity_resolved.pkl
@@ -38,15 +37,13 @@
 #   refit_mono scripts/05p one-view bodies refit to the sideline keypoints -> poses_refit.json (+ _fused.json kept)
 #   refit_ez  scripts/05r bodies only the endzone sees, refit to its keypoints (snap to the play's end, after
 #             play_end; REFIT_EZ=0 skips)                                   -> poses_refit.json
-#   fit       scripts/05i (appearance fit from the footage) -- OPT-IN, FIT=1: the hi-fi render
-#             wears synthetic uniforms (render.uniform); fitted textures measured no better
 #   field     scripts/05l footage warped onto the ground plane        -> <play-dir>/field_texture.npz (+PNG in diag)
 #   teams     scripts/08f team per id from torso colour (bimodal only) -> <play-dir>/team_by_colour.json
 #   play_end  scripts/08x when the play is dead (the carrier stops)   -> <play-dir>/play_end.json
 #   measure   scripts/07l plausibility rulers on the timeline 05k draws -> $DIAG/<play>_latest_plausibility.json
 #             (steps, root + joint jitter, census; CPU, ~3 min; re-run every time, never marked done)
 #   hifi      scripts/05k 1080p GPU render on the footage field        -> <play-dir>/render_hifi/
-#   render    scripts/05d world mode, fitted appearance -- OPT-IN, RENDER_ABS=1 (11 min of GPU
+#   render    scripts/05d world mode, footage colours -- OPT-IN, RENDER_ABS=1 (11 min of GPU
 #             per run for a render nobody looks at; the hi-fi render is the deliverable)
 #
 # Environments: nflgsplat for calibration/identity, smplx312 for pose/fuse/refit/render
@@ -113,6 +110,7 @@ if [ "$FRESH" = 1 ]; then
         "$P/poses_refit.json" "$P/poses_refit_fused.json" "$P/identity_resolved.pkl" "$P/identity_unnamed.pkl" "$P/identity_fused.pkl" \
         "$P/tracks_identity.parquet" "$P/tracks_unsplit.parquet" "$P/cameras_relative.npz" "$P/field_offset.json" \
         "$P/clip_offset.json" "$P/keypoints_2d.parquet"
+  rm -rf "$P/poses_sideline.json.shards" "$P/poses_endzone.json.shards"   # 05c's unfinished batches
 fi
 
 if [ "$FROM_PAINT" = 1 ] && ! done_ paint; then
@@ -128,7 +126,7 @@ if ! done_ export; then
   RECON="$P/recon.npz"; [ -f "$RECON" ] || RECON="$DIAG/all22_reconstruction.npz"
   "$PYN" scripts/08b_export_play_dir.py --recon "$RECON" --root "$ROOT" --sideline "$SIDE" --endzone "$END" --out "$P" \
      2>&1 | grep -v "Warning\|warn" | grep -E "cameras:|linked|tracks.parquet" || fail export
-  # Every later stage reads the clips from the play-dir (05l, 08e, 05c, 05i,
+  # Every later stage reads the clips from the play-dir (05l, 08e, 05c,
   # 05m ...); plays 1 and 2 got theirs by hand on 2026-09-02 and play 4 stopped
   # at refine reading an absent file (grid NaN on every frame, 2026-09-05).
   [ -f "$P/sideline.mp4" ] || cp "$ROOT/$SIDE" "$P/sideline.mp4"
@@ -163,6 +161,7 @@ if ! done_ endzone; then
      2>&1 | grep -v "Warning\|warn" | grep -E "cameras:|linked|tracks.parquet" || fail endzone-export
   rm -f "$P"/.done_pose_s "$P"/.done_pose_e "$P"/.done_identity "$P"/.done_keypoints "$P"/.done_tri "$P"/.done_fuse "$P"/.done_refit "$P"/.done_refit_ez "$P"/.done_hifi "$P"/.done_render \
         "$P/poses_sideline.json" "$P/poses_endzone.json"
+  rm -rf "$P/poses_sideline.json.shards" "$P/poses_endzone.json.shards"
   mark endzone
 fi
 
@@ -195,28 +194,6 @@ if ! done_ endzone_paint; then
   # ray miss 0.213 -> 0.135 m, ankles +0.33 -> +0.05 m, mount (60,0,20) -> (88,1,21).
   "$PYN" scripts/08l_endzone_paint.py --play-dir "$P" --apply 2>&1 | grep -v "Warning\|warn" | grep -E "mount centre|players|rewritten|paint alone|Error|Traceback" || fail endzone_paint
   mark endzone_paint
-fi
-
-if ! done_ endzone_track && [ "${ENDZONE_TRACK:-0}" = 1 ]; then
-  # OPT-IN (ENDZONE_TRACK=1): measured 2026-09-08 on play 1, the footage-driven
-  # track loses on triangulation (15 players / 58 % / 10.4 px against the
-  # interpolated track's 21 / 62 % / 7.9 px) although it passes the players
-  # ruler; the feet-fitted anchors are locally right where triangulation lives.
-  log "endzone camera track from the footage's motion (08h; refuses unless the players get closer)"
-  out="$("$PYN" scripts/08h_endzone_track.py --play-dir "$P" 2>&1 | grep -v "Warning\|warn" \
-     | grep -E "anchored|reference fit|propagated|players:|wrote|refus|Error|Traceback")"
-  echo "$out"
-  if echo "$out" | grep -q "^wrote"; then
-    log "endzone track from the footage written"
-  elif echo "$out" | grep -q "does not bring the cameras' players closer"; then
-    # A measured refusal, not a failure: the interpolated endzone track stays
-    # (play 1 fresh run 2026-09-07: 1.68 -> 1.77 m; on the accumulated
-    # calibration it had passed 1.19 -> 1.03 m). The chain goes on.
-    log "endzone track from the footage REFUSED (the players did not get closer); the interpolated track stays"
-  else
-    fail endzone_track
-  fi
-  mark endzone_track
 fi
 
 if ! done_ link; then
@@ -418,13 +395,6 @@ if ! done_ refit_mono; then
   mark refit_mono
 fi
 
-if [ "${FIT:-0}" = "1" ] && ! done_ fit; then
-  log "appearance fit to the footage (05i; held-out L1 against the median texture)"
-  "$PYS" scripts/05i_fit_appearance.py --play-dir "$P" --poses "$P/poses_refit.json" --out-dir "$P/appearance" \
-     2>&1 | grep -v "Warning\|warn\|nanmedian\|med = " | grep -E "bodies|gain|saved|Error" || fail fit
-  mark fit
-fi
-
 if ! done_ teams; then
   log "team per id from torso colour where bimodal (08f; refuses otherwise, identity teams stand)"
   "$PYN" scripts/08f_team_by_colour.py --play-dir "$P" --red "$RED" --white "$WHITE" 2>&1 | grep -v "Warning\|warn" | grep -E "split|refusing|wrote|Error" || true
@@ -469,7 +439,7 @@ if ! done_ hifi; then
   # GAIT=0 draws the fitted legs (they skate: planted 1 % of moving frames); the default synthesises a
   # running gait for moving bodies (render.gait; planted 21 %, v51/v52 on play 1, 2026-09-17).
   GAIT_FLAG=""; [ "${GAIT:-1}" != "0" ] && GAIT_FLAG="--gait"
-  "$PYS" scripts/05k_render_hifi.py --play-dir "$P" --out-dir "$P/render_hifi" --appearance "$P/appearance"      --field-texture "$P/field_texture.npz" --uniforms --numbers --helmets --follow --eye-offset 2 -26 10 --fov 50 $GAIT_FLAG 2>&1 | grep -v "Warning\|warn" | grep -E "timeline:|field from|wrote|mispaired|roster heights|left out|beyond|Error" || fail hifi
+  "$PYS" scripts/05k_render_hifi.py --play-dir "$P" --out-dir "$P/render_hifi" --field-texture "$P/field_texture.npz" --uniforms --numbers --helmets --follow --eye-offset 2 -26 10 --fov 50 $GAIT_FLAG 2>&1 | grep -v "Warning\|warn" | grep -E "timeline:|field from|wrote|mispaired|roster heights|left out|beyond|Error" || fail hifi
   # A 720p encode next to the diagnostics, so a play's result is a file to look at.
   FFBIN="$("$PYS" -c "import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())")"
   if [ -f "$P/render_hifi/play.mp4" ]; then
@@ -480,10 +450,9 @@ if ! done_ hifi; then
 fi
 
 if [ "${RENDER_ABS:-0}" = "1" ] && ! done_ render; then
-  log "render, world mode with the fitted appearance (05d)"
+  log "render, world mode (05d)"
   "$PYS" scripts/05d_render_play.py --play-dir "$P" --poses "$P/poses_refit.json" --identity "$P/identity_resolved.pkl" \
-     --fitted-appearance "$P/appearance" \
-     --out-dir "$P/render_abs" 2>&1 | grep -v "Warning\|shape fit\|lb (beta" | grep -E "camera fixed|wrote|tracks survive|fitted appearance" || fail render
+     --out-dir "$P/render_abs" 2>&1 | grep -v "Warning\|shape fit\|lb (beta" | grep -E "camera fixed|wrote|tracks survive" || fail render
   mark render
 fi
 

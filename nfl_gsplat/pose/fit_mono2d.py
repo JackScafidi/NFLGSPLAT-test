@@ -438,7 +438,7 @@ def rigid_start_2d(rest_joints, ground_xy, cam, uv, conf, forward, base_cfg, ini
 
 def fit_sequence_2d(uv_seq, conf_seq, cams, ground_seq, rest_joints, forward, *, cfg=None, base_cfg=None,
                     init_body_pose_seq=None, init_orient_seq=None, frames=None, max_gap=12, prev_seq=None,
-                    cfg_overrides=None):
+                    cfg_overrides=None, skipped=None):
     """``uv_seq [T, 22, 2]``, ``conf_seq [T, 22]``, ``cams`` a list of (K, R, t) per frame,
     ``ground_seq [T, 2]``. Returns ``(params [T, 69], valid [T], reproj_px [T])``.
     With ``frames``, a gap over ``max_gap`` frames restarts from the rigid start
@@ -450,7 +450,9 @@ def fit_sequence_2d(uv_seq, conf_seq, cams, ground_seq, rest_joints, forward, *,
     jumps of 0.43 m and 35 deg of orientation at the p50). ``cfg_overrides``
     (a dict of Mono2DConfig fields or None per frame) reweights single frames:
     inside a fused span the placement and the pull to the fused pose are made
-    strong, so the keypoints refine the two-view fit rather than replace it."""
+    strong, so the keypoints refine the two-view fit rather than replace it.
+    With ``skipped`` (a list), each frame left unfit is appended as ``(i, reason)``,
+    ``i`` the index into the sequence (fuse_smplx.summarize_skipped counts them)."""
     cfg = cfg or Mono2DConfig()
     base_cfg = base_cfg or SMPLXFitConfig()
     T = len(uv_seq)
@@ -491,7 +493,9 @@ def fit_sequence_2d(uv_seq, conf_seq, cams, ground_seq, rest_joints, forward, *,
                         p, e = p2, e2
                 except ValueError:
                     pass
-        except ValueError:
+        except ValueError as exc:   # too few keypoints, no heading in front of the camera, the solver
+            if skipped is not None:
+                skipped.append((i, f"{type(exc).__name__}: {exc}"))
             continue
         params[i], valid[i], rep[i] = p, True, e
         prev = p
