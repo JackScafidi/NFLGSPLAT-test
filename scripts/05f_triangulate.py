@@ -187,7 +187,7 @@ def _slice_track(track, frames):
     idx = np.asarray(frames, int)
     return CameraTrack(K=track.K[idx], R=track.R[idx], t=track.t[idx],
                        conf=np.asarray(track.conf)[idx],
-                       width=track.width, height=track.height)
+                       width=track.width, height=track.height, lens=track.lens)
 
 
 if __name__ == "__main__":

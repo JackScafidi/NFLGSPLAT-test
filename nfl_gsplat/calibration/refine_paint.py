@@ -261,4 +261,4 @@ def refine_track(video_path, track, *, cfg=None, player_boxes_by_frame=None, log
     _LOG.info("refine: %d of %d frames refined; smoothed over %d frames; median after %.1f px",
               n_applied, len(frames), smooth_frames, float(np.nanmedian(after)))
     return CameraTrack(K=K, R=R, t=t, conf=track.conf.copy(), width=track.width,
-                       height=track.height), after
+                       height=track.height, lens=track.lens), after

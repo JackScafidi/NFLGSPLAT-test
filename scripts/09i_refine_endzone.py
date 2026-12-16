@@ -170,7 +170,8 @@ def main() -> None:
         i = int(np.argmin(np.abs(cfs - c)))
         K2, R2, t2 = apply_params(endz.K[c], endz.R[c], endz.t[c], Ps_[i], names)
         K_new[c], R_new[c], t_new[c] = K2, R2, t2
-    new_endz = CameraTrack(K=K_new, R=R_new, t=t_new, conf=endz.conf.copy(), width=endz.width, height=endz.height)
+    new_endz = CameraTrack(K=K_new, R=R_new, t=t_new, conf=endz.conf.copy(), width=endz.width, height=endz.height,
+                           lens=endz.lens)
     fps = float(np.load(P / "cameras.npz")["fps"])
     out = Path(a.out)
     write_camera_track(out, {"sideline": side, "endzone": new_endz}, fps=fps)

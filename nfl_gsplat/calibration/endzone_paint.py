@@ -678,5 +678,6 @@ def refine_track(video_path, track, boxes_by_frame, *, frames=None, centre_frame
         Kn[f], Rn[f], tn[f] = K, R, -R @ centre
     stats["centre"] = centre
     stats["n_refined"] = int(ok.sum())
-    new = CameraTrack(K=Kn, R=Rn, t=tn, conf=track.conf.copy(), width=track.width, height=track.height)
+    new = CameraTrack(K=Kn, R=Rn, t=tn, conf=track.conf.copy(), width=track.width, height=track.height,
+                      lens=track.lens)
     return new, stats
