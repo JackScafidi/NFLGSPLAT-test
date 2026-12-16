@@ -10,14 +10,19 @@ read it. Refuses when the curve has no minimum inside the range.
 from __future__ import annotations
 
 import argparse
-import json
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
 from nfl_gsplat.calibration.cameras_io import load_camera_track
-from nfl_gsplat.pose.clip_offset import SPEED_MIN_MPS, ground_speeds, miss_by_offset, solve_offset
+from nfl_gsplat.pose.clip_offset import (
+    SPEED_MIN_MPS,
+    ground_speeds,
+    miss_by_offset,
+    solve_offset,
+    write_clip_offset,
+)
 
 
 def main() -> None:
@@ -42,9 +47,9 @@ def main() -> None:
     best = solve_offset(curve)
     print("miss by offset (m): " + ", ".join(f"{o:+d}: {curve[o][0]:.3f}" for o in sorted(curve) if np.isfinite(curve[o][0])))
     print(f"endzone clip offset {best:+d} frames ({best / fps:+.3f} s): miss {curve[best][0]:.3f} m over {curve[best][1]} pairs")
-    (P / "clip_offset.json").write_text(json.dumps({"offset": int(best), "fps": fps, "speed_min": args.speed_min,
-                                                    "curve": {str(o): curve[o] for o in sorted(curve)}}, indent=1))
-    print(f"wrote {P / 'clip_offset.json'}")
+    out = write_clip_offset(P, int(best), fps=fps, speed_min=args.speed_min,
+                            curve={str(o): curve[o] for o in sorted(curve)})
+    print(f"wrote {out}")
 
 
 if __name__ == "__main__":

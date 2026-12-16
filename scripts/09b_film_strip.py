@@ -15,7 +15,6 @@ USAGE (nflgsplat env, reads tracks.parquet and the clips only):
   --radius 150 --zoom 2.5 (crop half-size in px, zoom factor); --cols 4
 """
 import argparse
-import json
 import pickle
 import sys
 from pathlib import Path
@@ -23,6 +22,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 import pandas as pd
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
 def main():
@@ -39,9 +40,10 @@ def main():
     ap.add_argument("--out", type=Path, required=True)
     a = ap.parse_args()
 
+    from nfl_gsplat.pose.clip_offset import load_clip_offset
+
     P = a.play_dir
-    off_file = P / "clip_offset.json"
-    offset = {"sideline": 0, "endzone": int(json.loads(off_file.read_text())["offset"]) if off_file.exists() else 0}[a.cam]
+    offset = load_clip_offset(P) if a.cam == "endzone" else 0
     df = pd.read_parquet(P / "tracks.parquet")
     df = df[df["cam"] == a.cam]
     teams = {}

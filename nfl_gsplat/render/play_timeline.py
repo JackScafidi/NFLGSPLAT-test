@@ -56,11 +56,11 @@ ANKLE_ANCHOR_MIN_SUPPORT: int = 3
 
 
 def clip_offset(play_dir) -> int:
-    """05o's endzone clip offset (sideline f beside endzone f + offset), 0 without the file."""
-    import json
+    """05o's endzone clip offset (sideline f beside endzone f + offset). Raises without the file
+    (pose.clip_offset.load_clip_offset): a silent 0 drew endzone-only bodies at the wrong instant."""
+    from nfl_gsplat.pose.clip_offset import load_clip_offset
 
-    f = Path(play_dir) / "clip_offset.json"
-    return int(json.loads(f.read_text())["offset"]) if f.exists() else 0
+    return load_clip_offset(play_dir)
 
 
 def _los(play_dir) -> dict:
@@ -459,7 +459,7 @@ def _endzone_poses(P, poses, tracks, model):
     from nfl_gsplat.pose.place_on_field import placement_transform
 
     ez = pickle.load(open(P / "poses_endzone.json", "rb"))
-    off = clip_offset(P) or 0
+    off = clip_offset(P)
     df = pd.read_parquet(P / "tracks.parquet")
     e = df[(df["cam"] == "endzone") & (df["track_id"] >= 0)]
     gid = {(int(f), int(t)): int(g) for f, t, g in zip(e["frame"], e["track_id"], e["global_player_id"])}

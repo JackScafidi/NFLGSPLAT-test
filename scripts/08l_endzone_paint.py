@@ -19,7 +19,6 @@ rewrites cameras.npz (the original kept as cameras_endzone_players.npz).
 from __future__ import annotations
 
 import argparse
-import pickle
 import shutil
 from pathlib import Path
 
@@ -48,7 +47,7 @@ def main() -> None:
     ap.add_argument("--apply", action="store_true", help="rewrite cameras.npz (original kept as cameras_endzone_players.npz)")
     ap.add_argument("--centre-frames", type=int, default=12)
     ap.add_argument("--centre", type=float, nargs=3, default=None, help="hold the mount centre at this x y z instead of solving it")
-    ap.add_argument("--offset", type=int, default=None, help="endzone frame offset for the player ruler (default: poses_tri.json's, else 0)")
+    ap.add_argument("--offset", type=int, default=None, help="endzone frame offset for the player ruler (default: clip_offset.json, 05o)")
     ap.add_argument("--ruler-stride", type=int, default=2)
     args = ap.parse_args()
     P = args.play_dir
@@ -78,9 +77,9 @@ def main() -> None:
     if kp.exists():
         offset = args.offset
         if offset is None:
-            offset = 0
-            if (P / "poses_tri.json").exists():
-                offset = int(pickle.load(open(P / "poses_tri.json", "rb")).get("offset", 0))
+            from nfl_gsplat.pose.clip_offset import load_clip_offset
+
+            offset = load_clip_offset(P)
         kdf = pd.read_parquet(kp)
         other = tracks[args.other]
         r0 = ep.player_rulers(other, track, kdf, offset=offset, stride=args.ruler_stride)

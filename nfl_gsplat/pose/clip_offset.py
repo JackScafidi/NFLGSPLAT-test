@@ -18,10 +18,14 @@ is a camera bias, and the caller refuses).
 """
 from __future__ import annotations
 
+import json
+import math
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 
-from nfl_gsplat.errors import CalibrationError
+from nfl_gsplat.errors import CalibrationError, SetupError
 
 JOINTS = (5, 6, 11, 12)          # COCO shoulders and hips: on the torso, seen from both sides
 SPEED_MIN_MPS: float = 3.0
@@ -120,3 +124,43 @@ def solve_offset(curve: dict, *, min_pairs: int = 50):
         raise CalibrationError(f"clip offset: the miss keeps falling to the edge of the range ({best:+d}: "
                                f"{curve[best][0]:.3f} m); widen the range or the cameras are biased")
     return best
+
+
+OFFSET_FILE = "clip_offset.json"
+
+
+def write_clip_offset(play_dir, offset: int, **extra) -> Path:
+    """Write 05o's result: ``{"offset": int, **extra}`` to ``<play_dir>/clip_offset.json``.
+
+    The one writer of the file, so the format is set in one place (load_clip_offset reads it)."""
+    if isinstance(offset, bool) or not isinstance(offset, (int, np.integer)):
+        raise TypeError(f"clip offset must be a whole number of frames, got {offset!r}")
+    path = Path(play_dir) / OFFSET_FILE
+    path.write_text(json.dumps({"offset": int(offset), **extra}, indent=1))
+    return path
+
+
+def load_clip_offset(play_dir) -> int:
+    """The endzone clip's frame offset: sideline frame ``f`` sits beside endzone frame ``f + offset``.
+
+    The one reader of ``<play_dir>/clip_offset.json`` (05o writes it). Raises SetupError when the file
+    is missing and CalibrationError when it is malformed, instead of a default: a silent 0 or -15 puts
+    every endzone observation on the wrong instant, which moves a runner metres along the sideline ray.
+    """
+    path = Path(play_dir) / OFFSET_FILE
+    if not path.exists():
+        raise SetupError(
+            f"{path} not found: the endzone clip offset is unknown. Run "
+            f"`python scripts/05o_clip_offset.py --play-dir {Path(play_dir)}` first (it needs "
+            "cameras.npz, tracks.parquet and keypoints_2d.parquet)."
+        )
+    try:
+        doc = json.loads(path.read_text())
+    except (OSError, ValueError) as exc:
+        raise CalibrationError(f"{path}: not readable JSON ({exc}); rerun scripts/05o_clip_offset.py") from exc
+    if not isinstance(doc, dict) or "offset" not in doc:
+        raise CalibrationError(f"{path}: no 'offset' key; rerun scripts/05o_clip_offset.py")
+    off = doc["offset"]
+    if isinstance(off, bool) or not isinstance(off, (int, float)) or not math.isfinite(off) or off != int(off):
+        raise CalibrationError(f"{path}: 'offset' must be a whole number of frames, got {off!r}")
+    return int(off)

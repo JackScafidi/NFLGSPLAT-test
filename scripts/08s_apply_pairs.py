@@ -128,7 +128,9 @@ def main() -> None:
     tdf = pd.read_parquet(tracks_path)
     kdf = pd.read_parquet(kp_path)
 
-    offset = int(blob.get("offset", 0))
+    if "offset" not in blob:
+        raise SystemExit(f"{prop_path} has no 'offset' (written by an older 08r); rerun 08r_pair_by_rays.py")
+    offset = int(blob["offset"])
     print(f"{len(rows)} proposals from {prop_path.name}; relabelling {other} tracks onto {cam} ids, each "
           f"only over the frames its rays agree")
     for r in rows:
