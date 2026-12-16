@@ -29,6 +29,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from nfl_gsplat.calibration.cameras_io import load_camera_track  # noqa: E402
+from nfl_gsplat.errors import SetupError  # noqa: E402
 from nfl_gsplat.pose.contacts import (SMPLX_ANKLE, ContactConfig, ankle_plane_tracks,  # noqa: E402
                                       body_path_from_plane, body_speed_from_xy, detect_contacts, planted_share)
 from nfl_gsplat.pose.keypoint_filter import reject_outliers  # noqa: E402
@@ -62,6 +63,9 @@ def main() -> None:
     args = ap.parse_args()
 
     P = args.play_dir
+    if not (P / "cameras.npz").exists():
+        raise SetupError(f"{P / 'cameras.npz'} not found: the cameras are not exported for this play. Run the "
+                         f"pipeline's export stage (scripts/08b_export_play_dir.py, see scripts/pipeline_play.sh) first.")
     offset = args.offset
     if offset is None:
         # the one reader of clip_offset.json; strict (SetupError naming 05o) once #23 is merged

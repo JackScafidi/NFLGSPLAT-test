@@ -176,3 +176,15 @@ def test_planted_share():
                              "n_obs": [1, 1, 1, 1]})
     speed = {1: {0: 0.1, 1: 0.1, 2: 0.1, 3: 0.01}}
     assert np.isclose(planted_share(contacts, speed), 2 / 3)
+
+
+def test_foot_contacts_script_names_the_stage_that_makes_cameras_npz(tmp_path):
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    script = Path(__file__).resolve().parents[1] / "scripts" / "05w_foot_contacts.py"
+    r = subprocess.run([sys.executable, str(script), "--play-dir", str(tmp_path), "--offset", "0"],
+                       capture_output=True, text=True)
+    assert r.returncode != 0
+    assert "SetupError" in r.stderr and "cameras.npz not found" in r.stderr and "08b_export_play_dir" in r.stderr, r.stderr[-600:]
