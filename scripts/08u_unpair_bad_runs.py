@@ -30,6 +30,7 @@ the team replaced (``PlayerIdentity`` is frozen; ``dataclasses.replace``).
 
 Both tracks.parquet and keypoints_2d.parquet are split identically, with the clip offset applied to endzone
 rows (the file stores the endzone clip's own frame numbers). Fails loud if either table is missing.
+keypoints_2d_ft2.parquet, which the tri and refit stages read instead where it exists, is split the same way.
 """
 from __future__ import annotations
 
@@ -48,7 +49,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from nfl_gsplat.calibration.cameras_io import load_camera_track  # noqa: E402
 from nfl_gsplat.errors import SetupError  # noqa: E402
 from nfl_gsplat.render.play_timeline import ankle_ground, clip_offset, ground_positions  # noqa: E402
-from nfl_gsplat.tracking.relabel import cached_ids, fresh_id  # noqa: E402
+from nfl_gsplat.tracking.relabel import cached_ids, fresh_id, keypoint_tables  # noqa: E402
 
 CTRL_M: float = 0.95
 MIN_RUN: int = 4
@@ -147,6 +148,8 @@ def main() -> None:
     tracks = load_camera_track(P / "cameras.npz")
     raw = pd.read_parquet(tp)
     keys = pd.read_parquet(kp)
+    # keypoints_2d_ft2.parquet (09h) feeds the tri and refit stages whenever it exists, so it is split with keys
+    others = {f: pd.read_parquet(f) for f in keypoint_tables(P) if f != kp}
     offset = clip_offset(P)
     shift = {"endzone": offset} if offset else None
     df = raw[raw["track_id"] >= 0].copy()
@@ -161,18 +164,22 @@ def main() -> None:
         E = {p: v for p, v in E.items() if p in args.only}
 
     plan = plan_unpairings(S, E)
-    nxt = fresh_id([raw, keys], cached_ids(P))
+    nxt = fresh_id([raw, keys, *others.values()], cached_ids(P))
     print(f"08u: control {CTRL_M} m, min run {MIN_RUN}, margin {MIN_INTRUDER_M} m x{RATIO}; "
           f"clip offset {offset:+d}; {len(plan)} intervals")
     moved_total = 0
     assigned = []
+    others_masks = []
     for i, (pid, cam, lo, hi, why) in enumerate(plan):
         new = nxt + i
         cam_lo, cam_hi = (lo + offset, hi + offset) if cam == "endzone" else (lo, hi)
         m = ((raw["cam"] == cam) & (raw["global_player_id"] == pid)
              & (raw["frame"] >= cam_lo) & (raw["frame"] <= cam_hi))
-        mk = ((keys["cam"] == cam) & (keys["global_player_id"] == pid)
-              & (keys["frame"] >= cam_lo) & (keys["frame"] <= cam_hi))
+        def key_rows(k):
+            return ((k["cam"] == cam) & (k["global_player_id"] == pid)
+                    & (k["frame"] >= cam_lo) & (k["frame"] <= cam_hi))
+        mk = key_rows(keys)
+        others_masks.append((new, {f: key_rows(o) for f, o in others.items()}))
         moved_total += int(m.sum())
         print(f"  id {pid:>3} {cam:>8} frames {lo}-{hi} -> id {new}: {int(m.sum())} track rows, "
               f"{int(mk.sum())} keypoint rows   [{why}]")
@@ -184,10 +191,17 @@ def main() -> None:
     for pid, new, m, mk in assigned:
         raw.loc[m, "global_player_id"] = new
         keys.loc[mk, "global_player_id"] = new
+    for new, masks in others_masks:
+        for f, mo in masks.items():
+            others[f].loc[mo, "global_player_id"] = new
     shutil.copy2(tp, tp.with_suffix(".parquet.pre08u"))
-    shutil.copy2(kp, kp.with_suffix(".parquet.pre08u"))
+    for f in (kp, *others):
+        shutil.copy2(f, f.with_suffix(".parquet.pre08u"))
     raw.to_parquet(tp, index=False)
     keys.to_parquet(kp, index=False)
+    for f, o in others.items():
+        o.to_parquet(f, index=False)
+        print(f"wrote {f} (backup .pre08u)")
     print(f"wrote {tp} and {kp} (backups .pre08u); {moved_total} track rows moved")
 
     if ip.exists():

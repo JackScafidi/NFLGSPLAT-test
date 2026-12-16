@@ -130,6 +130,17 @@ def relabel_keypoints(kdf: pd.DataFrame, mapping: dict):
 KEYPOINT_TABLES: tuple = ("keypoints_2d.parquet", "keypoints_2d_ft2.parquet")
 
 
+def keypoint_tables(play_dir, *, names: tuple = KEYPOINT_TABLES) -> list:
+    """The keypoint tables of ``play_dir`` that exist, as paths, in ``names`` order (pretrained first). For the
+    relabelling stages that move ids by a rule of their own (08m, 08o, 08s, 08t, 08u) rather than through
+    relabel_keypoint_tables, whose backup names they do not share: each applies its move to every table listed
+    here, because pipeline_play.sh feeds keypoints_2d_ft2.parquet to the triangulation and the fits whenever it
+    exists. Until 2026-12-16 those five rewrote keypoints_2d.parquet alone, leaving the ft2 table on the old ids."""
+    from pathlib import Path
+
+    return [Path(play_dir) / n for n in names if (Path(play_dir) / n).exists()]
+
+
 def relabel_keypoint_tables(play_dir, mapping: dict, suffix: str, *, names: tuple = KEYPOINT_TABLES) -> list:
     """Apply ``mapping`` ({(cam, frame, old id): new id}, fold.keypoint_map) to every keypoint table of ``play_dir``
     named in ``names`` that exists, each backed up first (backup_path(table, ``suffix``)). Returns
