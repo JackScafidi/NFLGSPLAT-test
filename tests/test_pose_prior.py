@@ -136,3 +136,16 @@ def test_the_prior_scores_a_wrapped_representation_like_its_canonical_form():
     assert np.allclose(pp.scores(vp, wrapped), pp.scores(vp, bp), atol=1e-4)
     assert np.allclose(pp.encoder()(wrapped), pp.encoder()(bp), atol=1e-4)
     assert np.allclose(pp.blend(wrapped, pp.project(vp, wrapped), 0.0), pp.canonical(wrapped))
+
+
+def test_the_per_row_blend_folds_a_wrapped_rotation_before_mixing(monkeypatch):
+    class S:
+        def __init__(self, pid, bp):
+            self.pid, self.body_pose = pid, bp
+    wrapped = np.tile(np.array([5.0, 0.0, 0.0]), (21, 1))
+    tl = type("T", (), {})(); tl.states = {0: [S(7, wrapped.copy())]}
+    monkeypatch.setattr(pp, "scores", lambda _vp, bps: np.full(len(bps), 1.5))        # half weight
+    monkeypatch.setattr(pp, "project", lambda _vp, bps: pp.canonical(bps))            # the prior agrees with the pose
+    monkeypatch.setattr(pp, "support_weights", lambda x, **kw: np.ones(len(x)))
+    pp.shift_timeline(tl, None, lo=1.0, hi=2.0, sigma=0.0, row_support_by={})
+    assert np.allclose(tl.states[0][0].body_pose, pp.canonical(wrapped))

@@ -287,6 +287,7 @@ def shift_timeline(tl, vp, *, lo=None, hi=None, sigma=None, lo_frame=None, hi_fr
                 rs = np.array([support_weights(row_support_by.get((pid, f), np.full(21, np.nan)), lo=r_lo, hi=r_hi)
                                for f in run])
                 wr = np.stack([smooth_weights(w * rs[:, r], sigma) for r in range(21)], axis=1)   # [T, 21]
+                bps = canonical(bps)                             # as blend(): no mixing across a 2 pi branch
                 pr = project(vp, bps)
                 new = (1 - wr[:, :, None]) * bps + wr[:, :, None] * pr
                 weff = wr.max(axis=1)
