@@ -131,7 +131,10 @@ def main() -> None:
                     help="teams from <play-dir>/team_by_colour.json (08f) instead of identity; "
                          "numbers only where identity's team agrees")
     ap.add_argument("--numbers", action="store_true",
-                    help="with --uniforms: jersey numbers on ids whose identity is sure")
+                    help="with --uniforms or --team-texture: jersey numbers on ids whose identity is sure")
+    ap.add_argument("--team-texture", type=Path, default=None, metavar="DIR",
+                    help="05x pooled team textures: a body whose team has DIR/team_<TEAM>.npz wears it (over "
+                         "--uniforms and the 05i fits); --numbers and --helmets still apply")
     ap.add_argument("--pads", action="store_true",
                     help="shoulder vertices pushed out and up (render.helmet.wear_pads)")
     ap.add_argument("--helmets", action="store_true",
@@ -173,6 +176,12 @@ def main() -> None:
     model = smplx.create(str(args.body_models), model_type="smplx", gender="neutral",
                          use_pca=False, batch_size=1)
     faces = model.faces.astype(np.int64)
+    team_tex: dict[str, np.ndarray] = {}
+    if args.team_texture is not None:
+        from nfl_gsplat.compositing.team_texture import load_team_textures
+
+        team_tex = load_team_textures(args.team_texture, n_vertices=int(model.v_template.shape[0]))
+        print(f"team textures ({args.team_texture}): {', '.join(sorted(team_tex))}")
 
     team_of: dict[int, str] = {}
     merged: dict = {}
@@ -350,7 +359,7 @@ def main() -> None:
     kit_colours: dict[str, np.ndarray] = {}
     numbered: dict[int, int] = {}
     decal_of: dict[int, tuple] = {}              # pid -> (Decal, number colour)
-    if args.uniforms:
+    if args.uniforms or team_tex:
         masks = un.regions(v_t, j_t)
         kit_colours = {team: un.dress(masks, kit) for team, kit in un.KITS.items()}
         kit_colours[""] = un.dress(masks, un.DEFAULT_KIT)
@@ -372,8 +381,8 @@ def main() -> None:
                     decal_cache[num] = un.number_decal(v_t, j_t, faces, masks, num)
                 decal_of[pid] = (decal_cache[num], un.KITS[p.team].number)
                 numbered[pid] = pid                                   # counted below
-        print("uniforms: " + ", ".join(f"{t or 'unknown'} kit" for t in kit_colours)
-              + f"; numbers on {len(numbered)} sure ids of {len(named)} named")
+        print(("uniforms: " + ", ".join(f"{t or 'unknown'} kit" for t in kit_colours) + "; " if args.uniforms else "")
+              + f"numbers on {len(numbered)} sure ids of {len(named)} named")
 
     hands_at: dict = {}          # frame -> the holder's ball position (render.carry), filled as bodies are built
     stance_w: dict = {}          # (pid, frame) -> weight of the under-centre stance on the quarterback's held frames
@@ -429,7 +438,10 @@ def main() -> None:
         if export is not None:
             export.setdefault(int(f), []).append([int(s.pid), team, np.round(np.asarray(joints[:22], float), 3).tolist()])
             export_ids[int(s.pid)] = team
-        if args.uniforms:
+        wears_tex = team in team_tex
+        if wears_tex:                             # the team's kit pooled from the film (05x)
+            colour = team_tex[team]
+        elif args.uniforms:
             colour = kit_colours.get(team, kit_colours[""])
         elif owner is not None:
             colour = fitted[owner]["colour"]
@@ -444,7 +456,7 @@ def main() -> None:
         body = tune(mesh_to_gaussians(verts, faces, colour=colour))
         if args.shade:                            # the stadium's key light through each splat's normal
             body = shd.lit_batch(body)
-        if args.uniforms and s.pid in decal_of:
+        if (args.uniforms or wears_tex) and s.pid in decal_of:
             decal, num_rgb = decal_of[s.pid]
             dec = un.decal_gaussians(decal, verts, faces, num_rgb)
             if args.shade:
