@@ -17,8 +17,12 @@ WHAT. One robust least-squares problem over every frame of one camera:
   plane at head height) are projected through the measured camera and through x; the residual is
   their pixel difference over ``sigma_px``. It weights every direction by how much it moves the
   image, so pan/zoom trades that the paint cannot tell apart cost nothing, and it is in the unit
-  feet slide is seen in. Frames are down-weighted by a Huber IRLS on their own RMS (a frame whose
-  solve jumped is an outlier frame, not a few outlier pixels).
+  feet slide is seen in. Frames are down-weighted by IRLS on their own RMS (a frame whose solve
+  jumped is an outlier frame, not a few outlier pixels): full weight up to ``huber_k`` sigma, then
+  (k / rms)^2, the Cauchy loss's tail, whose pull falls as 1 / rms. A Huber tail (``loss="huber"``)
+  keeps a constant pull: on a synthetic 1 degree jump in one frame it moved the neighbouring frames
+  by 2.5 px against 0.45 px for the Cauchy tail, with the clean path unchanged
+  (tests/test_ptz_path.py).
 * prior: second differences of w (degrees per frame squared) and of log f (zoom fraction per
   frame squared), i.e. a constant-velocity (white-noise acceleration) motion model. Solved as a
   batch this is the MAP smoother, the same estimate a Rauch-Tung-Striebel smoother gives for that
@@ -50,6 +54,7 @@ class PathConfig:
                                         # a pan reaching 10 deg/s over half a second at 59.94 fps
     zoom_acc: float = 2e-4              # 1 sigma of log-focal acceleration / frame^2: a 1.5x zoom in 1 s
     huber_k: float = 3.0                # frame RMS (in sigma) above which a frame is down-weighted
+    loss: str = "cauchy"                # tail above huber_k: "cauchy" (weight (k/rms)^2) or "huber" (k/rms)
     irls_rounds: int = 3
     grid_m: float = 4.0                 # ground grid pitch for the data points
     heights: tuple[float, ...] = (0.0, 1.8)
@@ -163,6 +168,8 @@ class PtzPath:
     def __init__(self, track, cfg: PathConfig = PathConfig()):
         if cfg.centre not in ("shared", "measured"):
             raise ValueError(f"centre must be 'shared' or 'measured', got {cfg.centre!r}")
+        if cfg.loss not in ("cauchy", "huber"):
+            raise ValueError(f"loss must be 'cauchy' or 'huber', got {cfg.loss!r}")
         self.track, self.cfg = track, cfg
         conf = np.asarray(track.conf, float)
         self.T = len(conf)
@@ -312,11 +319,12 @@ class _MeasuredData:
                           shape=(self.rows, ncols)).tocsr()
 
     def reweight(self, x) -> np.ndarray:
-        """Huber IRLS weights per frame from its RMS residual in sigma units; returns the RMS."""
+        """IRLS weights per frame from its RMS residual in sigma units (``cfg.loss``); returns the RMS."""
         r = self.residuals(x, unweighted=True)
         rms = np.sqrt(np.mean(np.sum(r ** 2, -1), -1))
         k = self.path.cfg.huber_k
-        self.irls = np.where(rms <= k, 1.0, k / np.maximum(rms, 1e-12))
+        tail = k / np.maximum(rms, 1e-12)
+        self.irls = np.where(rms <= k, 1.0, tail ** 2 if self.path.cfg.loss == "cauchy" else tail)
         return rms
 
 
