@@ -18,6 +18,7 @@ Runs under the smplx venv (PYS): it needs the body model, and the pose caches ar
 from __future__ import annotations
 
 import argparse
+import json
 import pickle
 from pathlib import Path
 
@@ -69,8 +70,6 @@ def main():
     if len(teams) != 2 or not all(teams):
         ap.error(f"--teams needs two team codes, A,B (got {args.teams!r})")
     if args.lo is None or args.hi is None:
-        import json
-
         pe = Path(args.play_dir) / "play_end.json"
         d = json.loads(pe.read_text()) if pe.exists() else {}
         if args.lo is None:
