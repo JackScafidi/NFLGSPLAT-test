@@ -2,7 +2,7 @@
 type: concept
 kind: stage
 status: working
-updated: 2026-11-25
+updated: 2026-12-16
 ---
 
 # Cameras
@@ -16,6 +16,7 @@ Both cameras' position, orientation and lens on every frame, and the time offset
 - The sideline camera is solved from the painted yard lines, then refined frame by frame.
 - The endzone camera is solved on its own paint (`scripts/08l`).
 - The endzone clip is offset from the sideline clip (play 1: -15 frames), measured from moving players (`scripts/05o`).
+- `05o` also writes a sub-frame offset (`offset_frames`) with a 90% interval; nothing uses it unless asked (`05n --fractional-offset`). Not yet measured on a real play.
 - The joint solve keeps the camera at least 1 m above the field, so a mirrored hash labeling can't fit a camera under the turf ([0015](../Decisions/0015-camera-above-the-field.md)).
 
 ## Where in the code
