@@ -107,6 +107,28 @@ done_() { [ -f "$P/.done_$1" ]; }
 mark() { date +%s > "$P/.done_$1"; }
 fail() { echo "FAILED at $1 -- re-run the same command to resume"; exit 1; }
 
+# Every marked stage, in the order this script runs them. A stage's output is an
+# input of every stage after it (they share tracks.parquet, cameras.npz, the
+# identity and the pose caches), so a stage that runs again makes every LATER
+# marker stale. Each stage clears them as it starts (begin), before it changes
+# anything: a run that dies inside the stage leaves no later stage looking done.
+# Until 2026-12 each stage cleared a hand-kept subset (link left split, repair,
+# twins, pair, switches, roles, refit_mono, teams, play_end and hifi marked done
+# after rewriting the tracks under them). A new stage goes into this list.
+STAGES=(paint export refine shift endzone check endzone_paint endzone_track link split field
+        identity pose_s pose_e keypoints offset repair twins pair switches roles tri fuse refit
+        refit_mono fit teams play_end refit_ez hifi render)
+invalidate_after() {
+  local s seen=0 cleared=""
+  for s in "${STAGES[@]}"; do
+    if [ "$seen" = 1 ] && [ -f "$P/.done_$s" ]; then rm -f "$P/.done_$s"; cleared="$cleared $s"; fi
+    [ "$s" = "$1" ] && seen=1
+  done
+  [ -n "$cleared" ] && log "$1 runs again, so these later stages will too:$cleared"
+  return 0
+}
+begin() { log "$2"; invalidate_after "$1"; }
+
 if [ "$FRESH" = 1 ]; then
   log "fresh: wiping markers and stage outputs"
   rm -f "$P"/.done_* "$P/poses_sideline.json" "$P/poses_endzone.json" "$P/poses_fused.json" \
@@ -115,16 +137,32 @@ if [ "$FRESH" = 1 ]; then
         "$P/clip_offset.json" "$P/keypoints_2d.parquet"
 fi
 
+# A marker older than an EARLIER stage's marker was written before that stage last
+# ran, so its stage read inputs that have since changed: it and everything after it
+# run again. (Markers written by an older version of this script, or a stage re-run
+# by hand after deleting its marker.) Ties within a second count as in order; an
+# empty marker (touch, to skip a stage by hand) is left alone.
+prev=0; prev_stage=""
+for s in "${STAGES[@]}"; do
+  [ -f "$P/.done_$s" ] || continue
+  t="$(head -c 20 "$P/.done_$s" | tr -dc 0-9)"
+  [ -n "$t" ] || continue        # a marker made with touch carries no time: not judged
+  if [ "$t" -lt "$prev" ]; then
+    log "the $s marker predates $prev_stage's: $s and every later stage are stale"
+    rm -f "$P/.done_$s"; invalidate_after "$s"; break
+  fi
+  prev="$t"; prev_stage="$s"
+done
+
 if [ "$FROM_PAINT" = 1 ] && ! done_ paint; then
-  log "paint solve (08)"
+  begin paint "paint solve (08)"
   "$PYN" scripts/08_reconstruct_all22.py --root "$ROOT" --sideline "$SIDE" --endzone "$END" --no-mirror-check ${SEED_FROM:+--seed-from "$SEED_FROM"} ${GRID_PX:+--max-grid-px "$GRID_PX"} \
      --out "$P/recon.npz" 2>&1 | grep -v "Warning\|warn" | grep -E "candidate|rulers|pass the|gap  |reconciled  |player height|Error|Exit|refus" || fail paint
-  rm -f "$P/.done_export" "$P/.done_refine" "$P/.done_shift" "$P/.done_endzone"
   mark paint
 fi
 
 if ! done_ export; then
-  log "export (08b)"
+  begin export "export (08b)"
   RECON="$P/recon.npz"; [ -f "$RECON" ] || RECON="$DIAG/all22_reconstruction.npz"
   "$PYN" scripts/08b_export_play_dir.py --recon "$RECON" --root "$ROOT" --sideline "$SIDE" --endzone "$END" --out "$P" \
      2>&1 | grep -v "Warning\|warn" | grep -E "cameras:|linked|tracks.parquet" || fail export
@@ -137,7 +175,7 @@ if ! done_ export; then
 fi
 
 if ! done_ refine; then
-  log "refine every frame's camera to the paint (08e)"
+  begin refine "refine every frame's camera to the paint (08e)"
   out="$("$PYN" scripts/08e_refine_cameras.py --play-dir "$P" 2>&1 | grep -v "Warning\|warn")"
   echo "$out" | grep -E "grid|rewritten|Error"
   if echo "$out" | grep -q "median grid nan"; then
@@ -149,25 +187,25 @@ if ! done_ refine; then
 fi
 
 if ! done_ shift; then
-  log "shift (08d --no-rows --apply)"
+  begin shift "shift (08d --no-rows --apply)"
   "$PYN" scripts/08d_field_offset.py --play-dir "$P" --no-rows --apply --los-yards "$LOS" \
      2>&1 | grep -v "Warning\|warn" | grep -E "shift|scrimmage|rewritten" || fail shift
   mark shift
 fi
 
 if ! done_ endzone; then
-  log "endzone re-solve in the field frame with the mirror check (08 --sideline-from), then export again"
+  begin endzone "endzone re-solve in the field frame with the mirror check (08 --sideline-from), then export again"
   "$PYN" scripts/08_reconstruct_all22.py --sideline-from "$P" --root "$ROOT" --sideline "$SIDE" --endzone "$END" \
      --out "$P/recon_abs.npz" 2>&1 | grep -v "Warning\|warn" | grep -E "mount side|mirror|gap  |reconciled  |player height|Error|Exit" || fail endzone
   "$PYN" scripts/08b_export_play_dir.py --recon "$P/recon_abs.npz" --root "$ROOT" --sideline "$SIDE" --endzone "$END" --out "$P" \
      2>&1 | grep -v "Warning\|warn" | grep -E "cameras:|linked|tracks.parquet" || fail endzone-export
-  rm -f "$P"/.done_pose_s "$P"/.done_pose_e "$P"/.done_identity "$P"/.done_keypoints "$P"/.done_tri "$P"/.done_fuse "$P"/.done_refit "$P"/.done_refit_ez "$P"/.done_hifi "$P"/.done_render \
-        "$P/poses_sideline.json" "$P/poses_endzone.json"
+  # the pose caches are keyed by the track ids this export just replaced
+  rm -f "$P/poses_sideline.json" "$P/poses_endzone.json"
   mark endzone
 fi
 
 if ! done_ check; then
-  log "rulers + line of scrimmage (08d)"
+  begin check "rulers + line of scrimmage (08d)"
   out="$("$PYN" scripts/08d_field_offset.py --play-dir "$P" --los-yards "$LOS" 2>&1)" || { echo "$out" | tail -3; fail check; }
   echo "$out" | grep -E "by ruler|agree|DISAGREE|shift|scrimmage"
   echo "$out" | grep -q "MISMATCH" && fail "check: the formation is not at the play description's line of scrimmage"
@@ -189,7 +227,7 @@ if ! done_ check; then
 fi
 
 if ! done_ endzone_paint; then
-  log "the endzone camera on its own paint (08l): yard lines, hash columns, the mount solved; the players judge"
+  begin endzone_paint "the endzone camera on its own paint (08l): yard lines, hash columns, the mount solved; the players judge"
   # At this stage there are no keypoints yet, so 08l writes on the paint alone; the players'
   # verdict (ray miss, ankle height) prints once 05o/05n run. Play 1: paint 55 -> 2.3 px,
   # ray miss 0.213 -> 0.135 m, ankles +0.33 -> +0.05 m, mount (60,0,20) -> (88,1,21).
@@ -202,7 +240,7 @@ if ! done_ endzone_track && [ "${ENDZONE_TRACK:-0}" = 1 ]; then
   # track loses on triangulation (15 players / 58 % / 10.4 px against the
   # interpolated track's 21 / 62 % / 7.9 px) although it passes the players
   # ruler; the feet-fitted anchors are locally right where triangulation lives.
-  log "endzone camera track from the footage's motion (08h; refuses unless the players get closer)"
+  begin endzone_track "endzone camera track from the footage's motion (08h; refuses unless the players get closer)"
   out="$("$PYN" scripts/08h_endzone_track.py --play-dir "$P" 2>&1 | grep -v "Warning\|warn" \
      | grep -E "anchored|reference fit|propagated|players:|wrote|refus|Error|Traceback")"
   echo "$out"
@@ -220,29 +258,28 @@ if ! done_ endzone_track && [ "${ENDZONE_TRACK:-0}" = 1 ]; then
 fi
 
 if ! done_ link; then
-  log "per-camera tracks with the per-frame cameras (08b --cameras --pairing track --pair-gap 0)"
+  begin link "per-camera tracks with the per-frame cameras (08b --cameras --pairing track --pair-gap 0)"
   cp "$P/tracks.parquet" "$P/tracks_export.parquet"
   "$PYN" scripts/08b_export_play_dir.py --recon "$P/recon.npz" --cameras "$P/cameras.npz" --root "$P" \
      --sideline sideline.mp4 --endzone endzone.mp4 --out "$P" --pairing track --pair-gap 0 \
      2>&1 | grep -v "Warning\|warn" | grep -E "kits|per-camera|linked|tracks.parquet|Error" || fail link
-  rm -f "$P/.done_pose_s" "$P/.done_pose_e" "$P/.done_identity" "$P/.done_keypoints" "$P/.done_tri" "$P/.done_refit" "$P/.done_refit_ez"
   mark link
 fi
 
 if ! done_ split; then
-  log "per-camera tracks cut where the kit changes for good (08k; a track the linker handed to another player)"
+  begin split "per-camera tracks cut where the kit changes for good (08k; a track the linker handed to another player)"
   "$PYN" scripts/08k_split_by_kit.py --play-dir "$P" 2>&1 | grep -v "Warning\|warn" | grep -E "kit split|wrote|kept|Error|Traceback" || fail split
   mark split
 fi
 
 if ! done_ field; then
-  log "field texture from the footage (05l; LOOK at the PNG: paint must land on the drawn field)"
+  begin field "field texture from the footage (05l; LOOK at the PNG: paint must land on the drawn field)"
   "$PYN" scripts/05l_field_from_footage.py --play-dir "$P" --preview "$DIAG/${PLAY}_field_texture.png"      2>&1 | grep -v "Warning\|warn\|nanmedian" | grep -E "field texture|footage turf|Error" || fail field
   mark field
 fi
 
 if ! done_ identity; then
-  log "identity (08c)"
+  begin identity "identity (08c)"
   "$PYN" scripts/08c_identity_all22.py --play-dir "$P" --week 1 --saturated "$RED" $KICK_FLAG 2>&1 | grep -v "Warning\|warn" | grep -E "OCR:|kit split|Error" || fail identity
   # pair the camera tracks by appearance (number, kit) then position (08i), and name the paired ids
   "$PYN" scripts/08i_pair_by_appearance.py --play-dir "$P" 2>&1 | grep -v "Warning\|warn" || fail identity
@@ -254,14 +291,14 @@ if ! done_ identity; then
 fi
 
 if ! done_ pose_s; then
-  log "pose sideline (05c, resumes per frame)"
+  begin pose_s "pose sideline (05c, resumes per frame)"
   "$PYS" scripts/05c_pose_play.py --play-dir "$P" --cam sideline --out "$P/poses_sideline.json" \
      2>&1 | grep -v Warning | tail -1 || fail pose_s
   mark pose_s
 fi
 
 if ! done_ pose_e; then
-  log "pose endzone (05c --match-frames)"
+  begin pose_e "pose endzone (05c --match-frames)"
   "$PYS" scripts/05c_pose_play.py --play-dir "$P" --cam endzone --match-frames "$P/poses_sideline.json" \
      --out "$P/poses_endzone.json" 2>&1 | grep -v Warning | tail -1 || fail pose_e
   mark pose_e
@@ -269,13 +306,13 @@ fi
 
 
 if ! done_ keypoints; then
-  log "2-D keypoints per tracked person in both views (05m, YOLOv8-pose)"
+  begin keypoints "2-D keypoints per tracked person in both views (05m, YOLOv8-pose)"
   "$PYN" scripts/05m_keypoints_2d.py --play-dir "$P" 2>&1 | grep -v "Warning\|warn" | grep -E "keypoints:|matched|Error" || fail keypoints
   mark keypoints
 fi
 
 if ! done_ offset; then
-  log "the endzone clip's frame offset from the players who move (05o)"
+  begin offset "the endzone clip's frame offset from the players who move (05o)"
   "$PYN" scripts/05o_clip_offset.py --play-dir "$P" 2>&1 | grep -v "Warning\|warn" | grep -E "clip offset|wrote|Error|Traceback" || fail offset
   mark offset
 fi
@@ -285,7 +322,7 @@ if ! done_ repair; then
   # known the pairing is redone and the per-id caches (keypoints, poses) follow their boxes
   # to the new ids -- no GPU stage reruns. 08m must run under numpy 1 (the caches are pickles).
   LAG="$("$PYN" -c "import json,sys; print(json.load(open(sys.argv[1]))['offset'])" "$P/clip_offset.json")"
-  log "re-pair the camera tracks at lag $LAG (08i), carry the caches (08m), name the ids (08c --from-cache)"
+  begin repair "re-pair the camera tracks at lag $LAG (08i), carry the caches (08m), name the ids (08c --from-cache)"
   "$PYN" scripts/08i_pair_by_appearance.py --play-dir "$P" --tracks "$P/tracks_identity_unpaired.parquet" --lag "$LAG" 2>&1 | grep -v "Warning\|warn" | tail -2 || fail repair
   "$PYS" scripts/08m_relabel_caches.py --play-dir "$P" --old "$P/tracks.parquet" --new "$P/tracks_identity.parquet" 2>&1 | grep -v "Warning\|warn" || fail repair
   cp "$P/tracks_identity.parquet" "$P/tracks.parquet"
@@ -297,7 +334,7 @@ if ! done_ twins; then
   # Two tracker ids on ONE body put two avatars on one man (play 1: the left tackle and the
   # quarterback). They are told apart from two men stacked along the sideline's line of sight by
   # their ankle rays on the turf, not by their boxes. The ids change, so 08c names them again.
-  log "fold the ids that hold one body (08o), name them again"
+  begin twins "fold the ids that hold one body (08o), name them again"
   "$PYS" scripts/08o_merge_twins.py --play-dir "$P" 2>&1 | grep -v "Warning\|warn" || fail twins
   "$PYN" scripts/08c_identity_all22.py --play-dir "$P" --week 1 --saturated "$RED" $KICK_FLAG --from-cache 2>&1 | grep -v "Warning\|warn" | tail -2 || fail twins
   mark twins
@@ -319,7 +356,7 @@ if ! done_ pair; then
   # state. PAIR_ADDITIONS_ONLY=1 restricts to joins that evict nothing.
   if [ "${PAIR_ADDITIONS_ONLY:-0}" = "1" ]; then PAIR_PROPOSE=""; PAIR_APPLY=""
   else PAIR_PROPOSE="--allow-repairing"; PAIR_APPLY="--give-up-incumbent"; fi
-  log "join the ids the two cameras hold separately (08r propose, 08s apply inside their intervals)"
+  begin pair "join the ids the two cameras hold separately (08r propose, 08s apply inside their intervals)"
   "$PYN" scripts/08r_pair_by_rays.py --play-dir "$P" $PAIR_PROPOSE 2>&1 \
      | grep -v "Warning\|warn" | grep -E "assignment|PROPOSE|survive|Error|Traceback" || fail pair
   if [ -s "$P/pair_proposal.json" ] && grep -q '"rejected": null' "$P/pair_proposal.json"; then
@@ -347,7 +384,7 @@ if ! done_ switches; then
   # a fixpoint): live steps > 0.25 m/frame 15 -> 9, whole clip 186 -> 150, census on the play 1.94 ->
   # 1.66 (four of the post-whistle switches were CROSS-TEAM tails drawn in the head's colour), root
   # jitter p90 down, joints unchanged. The whole clip is the default; CUT_TO_FRAME narrows it.
-  log "unpair intervals where the cameras hold different men (08u); cut tracks that switch men (08t)"
+  begin switches "unpair intervals where the cameras hold different men (08u); cut tracks that switch men (08t)"
   # snapshot first: 08v carries posed frames across every relabel below by joining this table to the
   # result on (cam, frame, track_id), so the caches stop rendering fragments default-posed
   cp "$P/tracks.parquet" "$P/tracks.parquet.preswitches"
@@ -373,7 +410,7 @@ if ! done_ roles; then
   # defensive lineman and a cornerback came out the same body. The pre-snap formation gives the
   # role, the role gives the position group's roster height and weight (08n) -- read by the fits
   # (05p) and the render, so it must run BEFORE the refit.
-  log "builds for the unnamed ids from the pre-snap formation (08n, offence $OFFENCE)"
+  begin roles "builds for the unnamed ids from the pre-snap formation (08n, offence $OFFENCE)"
   "$PYN" scripts/08n_role_builds.py --play-dir "$P" --offence "$OFFENCE" 2>&1 | grep -v "Warning\|warn" | tail -4 || fail roles
   mark roles
 fi
@@ -386,20 +423,20 @@ KP="$P/keypoints_2d.parquet"
 [ -f "$P/keypoints_2d_ft2.parquet" ] && KP="$P/keypoints_2d_ft2.parquet"
 
 if ! done_ tri; then
-  log "joints triangulated from the keypoints with both cameras (05n; the offset from clip_offset.json; $(basename "$KP"))"
+  begin tri "joints triangulated from the keypoints with both cameras (05n; the offset from clip_offset.json; $(basename "$KP"))"
   "$PYS" scripts/05n_triangulate_keypoints.py --play-dir "$P" --keypoints "$KP" 2>&1 | grep -v "Warning\|warn" | grep -E "offset|triangulated|Error" || fail tri
   mark tri
 fi
 
 if [ "${FUSE:-0}" = "1" ] && ! done_ fuse; then
-  log "fuse views (05e)"
+  begin fuse "fuse views (05e)"
   "$PYS" scripts/05e_fuse_views.py --play-dir "$P" --poses "$P/poses_sideline.json" "$P/poses_endzone.json" \
      --identity "$P/identity_resolved.pkl" --out "$P/poses_fused.json" 2>&1 | grep -v Warning | grep "median across" || fail fuse
   mark fuse
 fi
 
 if ! done_ refit; then
-  log "refit SMPL-X to fused joints (05f)"
+  begin refit "refit SMPL-X to fused joints (05f)"
   "$PYS" scripts/05f_refit_fused.py --play-dir "$P" --fused "$P/poses_tri.json" --poses "$P/poses_sideline.json" \
      --identity "$P/identity_resolved.pkl" --out "$P/poses_refit.json" \
      --min-valid-joints 6 --min-frame-frac 0.5 2>&1 | grep -v Warning | grep "refit" || fail refit
@@ -410,7 +447,7 @@ if ! done_ refit; then
 fi
 
 if ! done_ refit_mono; then
-  log "one-view bodies refit to the sideline keypoints (05p; feet on the turf, fused records win)"
+  begin refit_mono "one-view bodies refit to the sideline keypoints (05p; feet on the turf, fused records win)"
   # The regressor's poses glide (play 1 v14: 0.21 m/s body-frame joint speed, 34 px off the
   # keypoints); the fit follows the keypoints (2.5 px) and moves (0.55 m/s). Re-runs start
   # from poses_refit_fused.json, the 05f cache kept beside the merged one.
@@ -419,14 +456,14 @@ if ! done_ refit_mono; then
 fi
 
 if [ "${FIT:-0}" = "1" ] && ! done_ fit; then
-  log "appearance fit to the footage (05i; held-out L1 against the median texture)"
+  begin fit "appearance fit to the footage (05i; held-out L1 against the median texture)"
   "$PYS" scripts/05i_fit_appearance.py --play-dir "$P" --poses "$P/poses_refit.json" --out-dir "$P/appearance" \
      2>&1 | grep -v "Warning\|warn\|nanmedian\|med = " | grep -E "bodies|gain|saved|Error" || fail fit
   mark fit
 fi
 
 if ! done_ teams; then
-  log "team per id from torso colour where bimodal (08f; refuses otherwise, identity teams stand)"
+  begin teams "team per id from torso colour where bimodal (08f; refuses otherwise, identity teams stand)"
   "$PYN" scripts/08f_team_by_colour.py --play-dir "$P" --red "$RED" --white "$WHITE" 2>&1 | grep -v "Warning\|warn" | grep -E "split|refusing|wrote|Error" || true
   mark teams
 fi
@@ -441,7 +478,7 @@ fi
 # position -- stops or his track ends; 05k stops the clip there plus a half-second tail. Marked, and
 # re-run after any change to the tracks (delete .done_play_end).
 if ! done_ play_end; then
-  log "when the play is dead (08x)"
+  begin play_end "when the play is dead (08x)"
   "$PYS" scripts/08x_play_end.py --play-dir "$P" ${LIVE_LO:+--snap "$LIVE_LO"} ${END_LIVE:+--live-hi "$END_LIVE"} 2>&1      | grep -v "Warning\|warn" | grep -E "play dead|wrote|Error|Traceback" || fail play_end
   mark play_end
 fi
@@ -452,7 +489,7 @@ fi
 # from the snap to the play's end plus tail, in place (existing records win). Marked: delete .done_refit_ez after a
 # refit (the refit and link stages do).
 if [ "${REFIT_EZ:-1}" != "0" ] && ! done_ refit_ez; then
-  log "bodies only the endzone camera sees refit to its keypoints (05r; the snap to the play's end)"
+  begin refit_ez "bodies only the endzone camera sees refit to its keypoints (05r; the snap to the play's end)"
   read -r EZ_LO EZ_HI <<< "$("$PYN" -c "import json; d=json.load(open(r'$P/play_end.json')); print(d['snap'], d['end'] + d.get('tail', 0))")"
   "$PYS" scripts/05r_refit_endzone_only.py --play-dir "$P" --keypoints "$KP" --frames "$EZ_LO" "$EZ_HI" --lying-aspect 1.3 --out "$P/poses_refit.json" 2>&1 \
      | grep -v "Warning\|warn" | grep -E "ids with|wrote|nothing to fit|Error|Traceback" || fail refit_ez
@@ -465,7 +502,7 @@ GAIT_FLAG=""; [ "${GAIT:-1}" != "0" ] && GAIT_FLAG="--gait"
    | grep -v "Warning\|warn" | grep -E "^(steps|root|census|joints|report| +worst)|Error|Traceback" || log "07l failed; the render goes ahead unscored"
 
 if ! done_ hifi; then
-  log "hi-fi render on the footage field (05k; resumable)"
+  begin hifi "hi-fi render on the footage field (05k; resumable)"
   # GAIT=0 draws the fitted legs (they skate: planted 1 % of moving frames); the default synthesises a
   # running gait for moving bodies (render.gait; planted 21 %, v51/v52 on play 1, 2026-09-17).
   GAIT_FLAG=""; [ "${GAIT:-1}" != "0" ] && GAIT_FLAG="--gait"
@@ -480,7 +517,7 @@ if ! done_ hifi; then
 fi
 
 if [ "${RENDER_ABS:-0}" = "1" ] && ! done_ render; then
-  log "render, world mode with the fitted appearance (05d)"
+  begin render "render, world mode with the fitted appearance (05d)"
   "$PYS" scripts/05d_render_play.py --play-dir "$P" --poses "$P/poses_refit.json" --identity "$P/identity_resolved.pkl" \
      --fitted-appearance "$P/appearance" \
      --out-dir "$P/render_abs" 2>&1 | grep -v "Warning\|shape fit\|lb (beta" | grep -E "camera fixed|wrote|tracks survive|fitted appearance" || fail render
