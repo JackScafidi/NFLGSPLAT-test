@@ -38,6 +38,9 @@ from nfl_gsplat.errors import SetupError
 from nfl_gsplat.identity.merge_cameras import PlayerIdentity
 from nfl_gsplat.identity.names import is_named
 from nfl_gsplat import settings
+from nfl_gsplat.utils.logging import get_logger
+
+_LOG = get_logger(__name__)
 
 
 # the box too: 08i gives one id to two overlapping tracks of a camera, so (cam, frame, track_id) repeats
@@ -88,26 +91,60 @@ def crop_provider(videos):
     return provider
 
 
+def load_game_roster(rosters: Path, season: int, week: int | None,
+                     allow_season_roster: bool = False) -> pd.DataFrame:
+    """The roster that names the numbers: the game's WEEK from the weekly file.
+
+    The season file names a number by whoever wore it last, so it is used only on
+    request (``allow_season_roster``), with a warning. Anything missing is an error
+    that says which file to fetch, never a silent switch to another table.
+    """
+    weekly = Path(rosters) / str(season) / "roster_weekly.parquet"
+    season_file = Path(rosters) / str(season) / "rosters.parquet"
+    fetch = f"python scripts/fetch_nflverse_rosters.py --season {season}"
+    if week is not None and weekly.exists():
+        roster = pd.read_parquet(weekly)
+        roster = roster[roster["week"] == week]
+        if roster.empty:
+            raise SetupError(f"{weekly} has no rows for week {week}. Fetch it again: {fetch}")
+        print(f"weekly roster, week {week}: {len(roster)} rows")
+        return roster
+    if not allow_season_roster:
+        why = "no --week given" if week is None else f"{weekly} does not exist"
+        raise SetupError(f"{why}. The weekly roster names each number by who wore it that week; "
+                         f"fetch it ({fetch}) and pass --week, or pass --allow-season-roster to "
+                         f"use {season_file.name} (a number by whoever wore it last).")
+    if not season_file.exists():
+        raise SetupError(f"{season_file} does not exist. Fetch it: {fetch}")
+    _LOG.warning("naming numbers from the SEASON roster %s: a number that changed hands "
+                 "during the season names its last wearer", season_file)
+    return pd.read_parquet(season_file)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--play-dir", type=Path, required=True)
-    ap.add_argument("--season", type=int, default=2024)
+    ap.add_argument("--season", type=int, required=True, help="the game's season, e.g. 2024")
     ap.add_argument("--ocr-backend", default="easyocr")
     ap.add_argument("--ocr-top-k", type=int, default=8)
     ap.add_argument("--rosters", type=Path, default=settings.get().data_root / "rosters")
     ap.add_argument("--week", type=int, default=None,
-                    help="use the WEEKLY roster for this week (data/rosters/"
+                    help="the game's week: its WEEKLY roster (data/rosters/"
                          "{season}/roster_weekly.parquet, written by "
-                         "scripts/fetch_nflverse_rosters.py); without it the "
-                         "season file names a number by whoever wore it last")
+                         "scripts/fetch_nflverse_rosters.py) names the numbers. "
+                         "Required unless --allow-season-roster")
+    ap.add_argument("--allow-season-roster", action="store_true",
+                    help="name numbers from the season roster ({season}/rosters.parquet) when "
+                         "there is no week or no weekly file: it names a number by whoever "
+                         "wore it last, so a number that changed hands mid-season is wrong")
     ap.add_argument("--home", default=None,
                     help="home team code; with it, the colour cluster nearest "
                          "the home team's primary colour is the home team and "
                          "the other is the away team (white on the road), "
                          "instead of the roster-overlap vote")
-    ap.add_argument("--teams", default="KC,BAL",
+    ap.add_argument("--teams", required=True,
                     help="the game's two team codes; the colour split is "
                          "mapped onto them by which roster explains its numbers")
     ap.add_argument("--saturated", default=None,
@@ -185,14 +222,10 @@ def main() -> None:
         lambda s: int(s[s >= 0].mode().iloc[0]) if (s >= 0).any() else -1)
     print(f"OCR: {(read >= 0).sum()} of {len(read)} global ids got a number")
 
-    teams = [t.strip() for t in args.teams.split(",")]
-    weekly = args.rosters / str(args.season) / "roster_weekly.parquet"
-    if args.week is not None and weekly.exists():
-        roster = pd.read_parquet(weekly)
-        roster = roster[roster["week"] == args.week]
-        print(f"weekly roster, week {args.week}: {len(roster)} rows")
-    else:
-        roster = pd.read_parquet(args.rosters / str(args.season) / "rosters.parquet")
+    teams = [t.strip() for t in args.teams.split(",") if t.strip()]
+    if len(teams) != 2 or teams[0] == teams[1]:
+        raise SetupError(f"--teams {args.teams!r} must name the game's two teams, e.g. KC,BAL")
+    roster = load_game_roster(args.rosters, args.season, args.week, args.allow_season_roster)
     roster = roster[roster["team"].isin(teams) & roster["jersey_number"].notna()]
     # fetch_roster.py writes five columns (no week, name as player_name, no
     # height/weight); fetch_nflverse_rosters.py writes the full weekly table.
@@ -251,7 +284,12 @@ def main() -> None:
 
         primary = {"KC": (0.89, 0.09, 0.22), "BAL": (0.14, 0.13, 0.44),
                    "SEA": (0.11, 0.22, 0.34), "ARI": (0.62, 0.11, 0.22)}
-        home_rgb = np.asarray(primary.get(args.home, (0.5, 0.5, 0.5)))
+        if args.home not in primary:
+            # It used to be mid grey, which no kit is nearer to than another: the
+            # home team was then whichever cluster happened to be greyer.
+            raise SetupError(f"no primary colour for --home {args.home} (known: {sorted(primary)}); "
+                             "add its colour here, or name the coloured kit with --saturated")
+        home_rgb = np.asarray(primary[args.home])
         cluster_rgb = {}
         caps = {cam: cv2.VideoCapture(str(play / f"{cam}.mp4")) for cam in ("sideline", "endzone")}
         for lab in labels:

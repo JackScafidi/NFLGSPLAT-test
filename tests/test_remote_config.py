@@ -40,7 +40,7 @@ def test_play_1_loads():
     assert (p.game, p.play, p.los_yards, p.from_paint) == ("bal_at_kc_2024_wk1", "play_001", 24, True)
     assert p.sideline == "001_Sideline_KC_2-20_BLT_24.mp4"
     assert p.endzone == "002_Endzone_KC_2-20_BLT_24.mp4"
-    assert p.options == {"RED": "KC", "WHITE": "BAL"}
+    assert p.options == {"RED": "KC", "WHITE": "BAL", "OFFENCE": "KC", "SEASON": "2024", "WEEK": "1"}
 
 
 def test_the_defaults_and_the_dict_form(tmp_path):
@@ -146,7 +146,7 @@ def test_from_paint_must_be_true_or_false(tmp_path, value):
 
 
 def test_from_paint_false_is_refused_with_the_reason(tmp_path):
-    with pytest.raises(SetupError, match="from_paint.*reconstruction"):
+    with pytest.raises(SetupError, match="from_paint.*recon.npz"):
         _play(tmp_path, PLAY + "from_paint: false\n")
 
 
