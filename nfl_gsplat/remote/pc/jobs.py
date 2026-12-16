@@ -15,7 +15,7 @@ from .store import AgentError, Busy, Store
 
 PLAY_OPTIONS = frozenset(
     "RED WHITE OFFENCE SEASON WEEK GRID_PX KICKING ENDZONE_WEIGHT ONE_VIEW CUT_TO_FRAME "
-    "PAIR_ADDITIONS_ONLY FUSE REFIT_EZ RENDER_ABS GAIT LIVE_LO END_LIVE SMOOTH_CAMERAS".split())   # scripts/pipeline_play.sh
+    "PAIR_ADDITIONS_ONLY FUSE REFIT_EZ RENDER_ABS GAIT LIVE_LO END_LIVE SMOOTH_CAMERAS JOINT_CAMERAS".split())   # scripts/pipeline_play.sh
 
 # What the script takes but a remote run cannot, and why.
 REFUSED = {
