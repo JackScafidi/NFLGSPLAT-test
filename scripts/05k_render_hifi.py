@@ -89,6 +89,14 @@ def main() -> None:
     ap.add_argument("--field-res-m", type=float, default=0.12)
     ap.add_argument("--field-texture", type=Path, default=None,
                     help="05l field_texture.npz (the footage's field); default procedural")
+    ap.add_argument("--field-mode", default="splat", choices=["splat", "texture"],
+                    help="splat: the field as one Gaussian per texel in the splat scene (procedural_field."
+                         "texture_to_gaussians); texture: a mip-mapped texture seen through the ground homography "
+                         "(render.ground_plane: no lattice between texels up close, filtered far away, an "
+                         "anti-aliased edge), drawn as the background the bodies composite over")
+    ap.add_argument("--field-tex-res-m", type=float, default=0.03,
+                    help="with --field-mode texture: metres per texel of the procedural field (a --field-texture "
+                         "npz keeps its own resolution; --field-res-m is the splat mode's)")
     ap.add_argument("--device", default="cuda")
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--gait", action="store_true",
@@ -123,10 +131,11 @@ def main() -> None:
                          "(--shade, with render.shade.LINEAR_LIGHT) and composited and blurred (--post-blur) in linear, "
                          "encoded to sRGB once at the output; default off (the gamma-space render as before)")
     ap.add_argument("--splat-sigma", type=float, default=1.0,
-                    help="multiplier on every splat's in-plane extent (bodies and field)")
+                    help="multiplier on every splat's in-plane extent (bodies, and the field in --field-mode splat)")
     ap.add_argument("--splat-opacity", type=float, default=None,
                     help="per-splat opacity for bodies and field (default: each builder's own, ~0.99); "
-                         "lower with a larger --splat-sigma so neighbouring splats blend per pixel")
+                         "lower with a larger --splat-sigma so neighbouring splats blend per pixel. "
+                         "--field-mode texture's field is not splats: neither flag touches it")
     ap.add_argument("--post-blur", type=float, default=0.0,
                     help="Gaussian blur of the rendered frame, sigma in px (0 = none)")
     ap.add_argument("--follow", action="store_true",
@@ -290,10 +299,25 @@ def main() -> None:
         field_tex, field_res = load_texture(args.field_texture)
         print(f"field from footage: {args.field_texture} "
               f"({field_tex.shape[1]}x{field_tex.shape[0]} at {field_res} m)")
+    elif args.field_mode == "texture":
+        field_tex, field_res = render_field_texture(res_m=args.field_tex_res_m), args.field_tex_res_m
     else:
         field_tex, field_res = render_field_texture(res_m=args.field_res_m), args.field_res_m
-    f_xyz, f_rot, f_scale, f_opac, f_dc = texture_to_gaussians(field_tex, field_res)
-    field = batch_from_arrays(f_xyz, f_rot, f_scale, f_opac, np.asarray(f_dc, np.float32)[:, :, None])
+    ground_tex = None
+    if args.field_mode == "texture":
+        from nfl_gsplat.render.ground_plane import GroundTexture
+
+        ground_tex = GroundTexture(field_tex, field_res, output_linear=args.linear)
+        # the splat scene keeps one invisible Gaussian in the field's place, so a frame with no bodies
+        # still merges (alpha 1e-13, under the splatter's 1/255 cut: it draws nothing)
+        field = batch_from_arrays(np.zeros((1, 3), np.float32), np.array([[1, 0, 0, 0]], np.float32),
+                                  np.full((1, 3), -9.0, np.float32), np.array([-30.0], np.float32),
+                                  np.zeros((1, 3, 1), np.float32))
+        print(f"field as a texture: {field_tex.shape[1]}x{field_tex.shape[0]} at {field_res} m, "
+              f"{ground_tex.n_levels} mip levels (render.ground_plane)")
+    else:
+        f_xyz, f_rot, f_scale, f_opac, f_dc = texture_to_gaussians(field_tex, field_res)
+        field = batch_from_arrays(f_xyz, f_rot, f_scale, f_opac, np.asarray(f_dc, np.float32)[:, :, None])
 
     def tune(batch):
         """--splat-sigma / --splat-opacity applied to a batch in place."""
@@ -304,7 +328,8 @@ def main() -> None:
             batch.opacity[:] = np.log(a / (1 - a))
         return batch
 
-    field = tune(field)
+    if ground_tex is None:                          # --field-mode texture's field is one invisible splat
+        field = tune(field)
 
     def lit(batch):
         """--linear then --shade on a built batch: decode its colours to linear light, then the stadium key light
@@ -316,7 +341,8 @@ def main() -> None:
         return batch
 
     if args.linear:
-        field = col.batch_to_linear(field)          # decoded before the one upload FrameRenderer makes
+        if ground_tex is None:
+            field = col.batch_to_linear(field)      # decoded before the one upload FrameRenderer makes
         print("colour: linear light (sRGB decoded on input, shaded and composited linear, sRGB encoded on output)")
     renderer = None if args.no_render else fr.FrameRenderer(
         args.backend, device=args.device, rasterize_mode=args.rasterize_mode, eps2d=args.eps2d, static=field)
@@ -557,6 +583,8 @@ def main() -> None:
                 bg = backdrop[cam]
             else:
                 bg = tuple(col.srgb_to_linear(np.array([0.06, 0.06, 0.08])).tolist()) if args.linear else (0.06, 0.06, 0.08)
+            if ground_tex is not None:            # --field-mode texture: the field over the backdrop, cached by pose
+                bg = torch.from_numpy(ground_tex.over(bg, K_v, R_v, t_v, args.width, args.height)).to(args.device)
             img = renderer.render(dynamic, K_v, R_v, t_v, args.width, args.height, background=bg)
         if args.linear:                              # blur the light, then encode once and round
             frame = img.clamp(0, 1).cpu().numpy().astype(np.float32)
