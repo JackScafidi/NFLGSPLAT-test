@@ -212,7 +212,9 @@ def main() -> None:
             import nfl_gsplat.render.gait as _gait
 
             _gait.ARMS = True
+        snap = tlm.pose_snapshot(tl)
         reps = gait_timeline(tl)
+        tlm.label_changed(tl, snap, "gait")
         n_on = sum(r["on"] for r in reps.values())
         print(f"gait: legs synthesised on {n_on} body-frames of {sum(1 for r in reps.values() if r['on'])} ids")
         # the foot lock on the jogging band (render.foot_lock rhythm mode, 2026-09-23): the fitted legs' own
@@ -220,7 +222,9 @@ def main() -> None:
         from nfl_gsplat.render import foot_lock as _fl
 
         if _fl.MODE != "off":
+            snap = tlm.pose_snapshot(tl)
             lreps = _fl.foot_lock_timeline(tl, str(args.body_models), team_of=team_of, boxes_df=df)
+            tlm.label_changed(tl, snap, "rule")
             print(f"foot lock ({_fl.MODE}): {sum(r['segments'] for r in lreps.values())} stances on "
                   f"{sum(r['frames'] for r in lreps.values())} body-frames of "
                   f"{sum(1 for r in lreps.values() if r['segments'])} ids")
@@ -230,7 +234,9 @@ def main() -> None:
 
         if _pp.SHIFT:
             rowsup = _pp.load_row_support(P / "pose_support.json")   # 09j; None = ungated
+            snap = tlm.pose_snapshot(tl)
             prep = _pp.shift_timeline(tl, _pp.load(), row_support_by=rowsup)
+            tlm.label_changed(tl, snap, "prior")
             print(f"pose prior shift ({'row-gated' if rowsup else 'ungated'}): {prep['moved']} body-frames moved "
                   f"({prep['full']} fully), mean {prep['mean_move_rad']:.3f} rad, of {prep['scored']} scored")
     frames = frames_all[:: max(1, args.stride)]
@@ -388,6 +394,8 @@ def main() -> None:
 
     export: dict | None = {} if args.export_joints else None
     export_ids: dict = {}
+    export_src: dict = {}                         # frame -> pid -> {limb group: source} (F10)
+    held_set = set(getattr(tl, "held", set()))
     tracks_g = None
     if args.export_joints:
         from nfl_gsplat.calibration.cameras_io import load_camera_track as _lct_g
@@ -395,6 +403,7 @@ def main() -> None:
         tracks_g = _lct_g(P / "cameras.npz")
 
     def body_batch(s, f):
+        bp_in = s.body_pose
         sw = stance_w.get((int(s.pid), f))
         if sw:                                    # the quarterback held under centre: his stance, not a copied crouch
             s = dataclasses.replace(s, body_pose=stance_body_pose(s.body_pose, sw))
@@ -411,6 +420,8 @@ def main() -> None:
         if fp:                                    # the tackle: pitched to the turf, legs curled, the carrier's arms on the ball
             s = dataclasses.replace(s, body_pose=tackled_body_pose(s.body_pose, fp[0]),
                                     global_orient=fall_orient(s.global_orient, fp[0], direction=fp[1]))
+        if s.body_pose is not bp_in:              # a rule posed it: label the limbs it changed (F10)
+            s = tlm.mark_changed(s, bp_in, "rule")
         verts, joints = placed_body(s, model)
         if th is not None and f < throw_release and th[0] >= 0.5:
             hands_at[f] = ball_at_hand(joints, args.throw_hand)
@@ -428,6 +439,7 @@ def main() -> None:
                     team_of.get(s.pid, ""))
         if export is not None:
             export.setdefault(int(f), []).append([int(s.pid), team, np.round(np.asarray(joints[:22], float), 3).tolist()])
+            export_src.setdefault(int(f), {})[int(s.pid)] = tlm.limb_sources(s, held=(int(s.pid), int(f)) in held_set)
             export_ids[int(s.pid)] = team
         if args.uniforms:
             colour = kit_colours.get(team, kit_colours[""])
@@ -588,7 +600,9 @@ def main() -> None:
                "names": {str(k): (f"{int(getattr(merged[k], 'jersey', 0))} {merged[k].player}".strip()
                                    if int(getattr(merged[k], 'jersey', 0) or 0) > 0 else str(merged[k].player))
                          for k in export_ids if k in merged and not str(getattr(merged[k], 'player', '')).startswith('P')},
-               "los": los, "bodies": {str(k): v for k, v in export.items()}, "ball": {str(k): v for k, v in ball_out.items()}}
+               "los": los, "bodies": {str(k): v for k, v in export.items()},
+               "sources": {str(k): {str(p): v for p, v in d.items()} for k, d in export_src.items()},
+               "ball": {str(k): v for k, v in ball_out.items()}}
         # where each man LOOKS by the face keypoints (pose.head_yaw: the nose between the ears in a broadcast camera),
         # raw material for the first-person view -- the fitted shoulders are the torso, and the film showed the
         # quarterback's torso facing the sideline while his head turned downfield (2026-09-23). MEASURED and NOT
@@ -638,6 +652,13 @@ def main() -> None:
             print(f"look not exported: {exc}")
         args.export_joints.parent.mkdir(parents=True, exist_ok=True)
         args.export_joints.write_text(json.dumps(doc, separators=(",", ":")), encoding="utf-8")
+        n_bf = sum(len(d) for d in export_src.values())
+        if n_bf:
+            from collections import Counter
+
+            legs = Counter(v["legs"] for d in export_src.values() for v in d.values())
+            print("legs drawn from: " + ", ".join(f"{k} {100 * n / n_bf:.0f} %" for k, n in legs.most_common())
+                  + f" of {n_bf} body-frames")
         print(f"exported joints: {sum(len(v) for v in export.values())} body-frames on {len(export)} frames, "
               f"{len(ball_out)} ball frames -> {args.export_joints}")
     if args.no_render:

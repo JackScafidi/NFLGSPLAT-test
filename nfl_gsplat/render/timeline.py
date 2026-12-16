@@ -183,6 +183,7 @@ class PlayerState:
     source: str                  # fused | sideline | default
     clamped: bool = False
     views: tuple = ("sideline", "endzone")   # which cameras saw this id on this frame
+    limbs: dict = field(default_factory=dict)  # limb group -> what drew it, where not the fit (see limb_sources)
 
 
 @dataclass
@@ -195,6 +196,65 @@ class Timeline:
     n_gated: int = 0                              # keyframe-joints SLERPed across for want of a confident keypoint
     members: dict = field(default_factory=dict)   # player id -> member ids (after stitching)
     held: set = field(default_factory=set)        # (pid, frame) drawn at a held spot with no fit of its own (the quarterback under centre)
+
+
+# ---- what drew each limb -----------------------------------------------------
+# A drawn body mixes the fit with synthesis: render.gait replaces running legs (and arms with --gait-arms),
+# render.foot_lock re-poses the legs on its stances, 05k's rules pose the quarterback's stance, the throw, the
+# catch, the carry and the tackle, pose.pose_prior shifts poses toward mocap, and a held id is a copy of another
+# frame's fit. Each limb group carries the last of these that changed it, so the export and any analysis of
+# joint angles can tell film from rule (fix chunk F10). Groups are body_pose rows (joint - 1).
+LIMB_ROWS: dict = {
+    "legs": (0, 1, 3, 4, 6, 7, 9, 10),           # hips, knees, ankles, feet
+    "arms": (12, 13, 15, 16, 17, 18, 19, 20),    # collars, shoulders, elbows, wrists
+    "torso": (2, 5, 8, 11, 14),                  # spine x3, neck, head
+}
+# fitted: the pose fit as loaded; held: a copied fit (Timeline.held); default: no fit at all; gait: render.gait;
+# rule: foot lock or a 05k action pose; prior: pose.pose_prior's shift.
+LIMB_SOURCES: tuple = ("fitted", "held", "default", "gait", "rule", "prior")
+
+
+def limb_sources(state: PlayerState, *, held: bool = False) -> dict:
+    """``{group: source}`` for a drawn body: what a stage labelled, else ``default`` for a body with no
+    fit, ``held`` for a held frame, ``fitted`` otherwise."""
+    base = "default" if state.source == "default" else ("held" if held else "fitted")
+    return {g: state.limbs.get(g, base) for g in LIMB_ROWS}
+
+
+def changed_groups(before, after, *, tol: float = 1e-9) -> list:
+    """Limb groups whose body_pose rows differ between ``before`` and ``after`` ([21, 3] each)."""
+    d = np.abs(np.asarray(after, float).reshape(21, 3) - np.asarray(before, float).reshape(21, 3)).max(axis=1)
+    return [g for g, rows in LIMB_ROWS.items() if (d[list(rows)] > tol).any()]
+
+
+def mark_changed(state: PlayerState, before, label: str) -> PlayerState:
+    """``state`` with ``label`` on each limb group its body_pose changed from ``before``; a new limbs dict,
+    so a state copied with dataclasses.replace never shares its labels."""
+    if label not in LIMB_SOURCES:
+        raise ValueError(f"unknown limb source {label!r}; one of {LIMB_SOURCES}")
+    gs = changed_groups(before, state.body_pose)
+    if gs:
+        state.limbs = {**state.limbs, **{g: label for g in gs}}
+    return state
+
+
+def pose_snapshot(tl: Timeline) -> dict:
+    """``{(pid, frame): body_pose copy}`` of every drawn body, to label what a stage then changes."""
+    return {(int(s.pid), int(f)): np.array(s.body_pose, float, copy=True)
+            for f, states in tl.states.items() for s in states}
+
+
+def label_changed(tl: Timeline, snapshot: dict, label: str) -> int:
+    """Label the limb groups each body changed since ``snapshot`` (pose_snapshot); returns the number of
+    body-frames that changed."""
+    n = 0
+    for f, states in tl.states.items():
+        for s in states:
+            before = snapshot.get((int(s.pid), int(f)))
+            if before is not None and changed_groups(before, s.body_pose):
+                mark_changed(s, before, label)
+                n += 1
+    return n
 
 
 # ---- orientation helpers ---------------------------------------------------
