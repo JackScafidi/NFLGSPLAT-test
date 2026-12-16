@@ -21,8 +21,8 @@ footage.
 
 | Item | Why |
 | --- | --- |
-| #61 approve | `08c --from-cache` raises on repeated `(cam, frame, track_id)` rows. 08i writes them when it pairs overlapping continuations (up to 45 frames), so the identity stage would stop |
-| #21 approve | `08y` and `09j` import `nfl_gsplat` before adding the repo to `sys.path`; run by hand under `smplx312` they fail. Move the import down |
+| #61 approve | `08c --from-cache` raises on repeated `(cam, frame, track_id)` rows. 08i writes them when it pairs overlapping continuations (up to 45 frames), so the identity stage would stop. Reproduced by a test; fixed on its branch in `9351e12` |
+| #21 approve | `08y` and `09j` import `nfl_gsplat` before adding the repo to `sys.path`; run by hand under `smplx312` they fail. Fixed on its branch in `b6a4a51`, with a test |
 | #22 changes | Fixed in `223871d`: old pose caches are checked by crop box. Decision 6 and the re-pose are moot |
 | #26 changes | Fixed in `4ca3052`: frames outside the endzone clip are refused and left out |
 | #52 changes | Fixed in `c495df4`: `--antialias` dropped |
@@ -40,7 +40,7 @@ footage.
   #59, #60, #62, #63 (after the A/B), #64, #65.
 - **Top issues:** `tl.members` clash (seen in #18 and #75), stale `keypoints_2d_ft2.parquet` under
   `--fresh` (fixed on #31), `test_settings` failing only from a second worktree.
-- **Merge order,** with #61 and #21 fixed first and #33 put back.
+- **Merge order,** with #33 put back.
 
 ## Not checked twice
 
