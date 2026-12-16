@@ -156,7 +156,7 @@ def test_track_distortion_per_frame_and_at():
     d = tr.dist
     assert d.shape == (5, 2)
     assert d[-1, 0] == pytest.approx(lens.k(2000.0, W, H)[0])
-    intr, _ = tr.at(99)                                     # clamped like the pose
+    intr, _ = tr.at_clamped(99)                                   # clamped like the pose
     assert (intr.k1, intr.k2) == pytest.approx(tr.distortion(4))
     assert intr.dist == pytest.approx(tr.distortion(4))
     pin = _track()
