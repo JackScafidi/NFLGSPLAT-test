@@ -44,7 +44,9 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from nfl_gsplat.pose.clip_frames import other_camera_frame  # noqa: E402
 from nfl_gsplat.tracking.relabel import cached_ids, fresh_id, keypoint_tables  # noqa: E402
+
 
 class ApplyError(RuntimeError):
     """A relabel that would break the one-id-one-place invariant, or a proposal file that does not fit."""
@@ -55,9 +57,10 @@ def frames_of(df: pd.DataFrame, cam: str, pid: int) -> set:
     return set(int(x) for x in g["frame"].unique())
 
 
-def interval_of(row: dict, offset: int) -> tuple:
+def interval_of(row: dict, offset: int, cam: str = "sideline") -> tuple:
     """``(lo, hi)`` in the OTHER camera's frame numbers: the span the join is actually evidenced over,
-    converted from the proposal's own-camera frames by the clip offset. A proposal without one is
+    converted from the proposal's own-camera (``cam``) frames by the clip offset (05o's convention:
+    sideline f beside endzone f + offset, so an endzone proposal subtracts it). A proposal without one is
     refused -- applying a join to a whole track on the strength of the frames where it happened to be
     measured is what left play 1's id 25 with an endzone p90 of 483 px."""
     a, b = row.get("frame_from"), row.get("frame_to")
@@ -66,7 +69,7 @@ def interval_of(row: dict, offset: int) -> tuple:
             f"proposal {row.get('own_id')} <- {row.get('other_id')} carries no agreeing interval "
             "(frame_from/frame_to). Re-run 08r: a join must not be applied beyond the frames whose rays "
             "agree.")
-    return int(a) + int(offset), int(b) + int(offset)
+    return other_camera_frame(int(a), cam, int(offset)), other_camera_frame(int(b), cam, int(offset))
 
 
 def check(df: pd.DataFrame, cam: str, own: int, other: int, *, give_up: bool = False, lo=None, hi=None) -> int:
@@ -141,7 +144,7 @@ def main() -> None:
           f"only over the frames its rays agree")
     for r in rows:
         own, oid = int(r["own_id"]), int(r["other_id"])
-        lo, hi = interval_of(r, offset)
+        lo, hi = interval_of(r, offset, cam)
         clash = check(tdf, other, own, oid, give_up=args.give_up_incumbent, lo=lo, hi=hi)
         note = "" if not clash else f", evicting the incumbent {other} {own} from {clash} frames"
         print(f"  {cam} {own:3d} <- {other} {oid:3d}: rays {r['ray_miss_m']} m, turf {r['ground_gap_m']} m "
@@ -162,7 +165,7 @@ def main() -> None:
     taken = cached_ids(P, proposal=blob)     # ids the caches still hold, even where no row carries them
     for r in rows:
         own, oid = int(r["own_id"]), int(r["other_id"])
-        lo, hi = interval_of(r, offset)
+        lo, hi = interval_of(r, offset, cam)
         if check(tdf, other, own, oid, give_up=args.give_up_incumbent, lo=lo, hi=hi):
             # only the incumbent rows INSIDE the interval are in the way; outside it nothing moves, so
             # the incumbent keeps the id there and the two never share a frame
