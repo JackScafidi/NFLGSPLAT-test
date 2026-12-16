@@ -49,7 +49,7 @@ on the old code.
 looked keypoints up by the wrong id; `08n` failed when bodies only stood still after the snap;
 `09c` applied the clip offset twice and `09e` handed `08za` frames on the wrong clock; `09l` saved
 a model NumPy 1 could not load; the endzone stage ignored `GRID_PX`; `--fresh` reused old rendered
-frames and old-id keypoints; two remote example settings. No script has been run on a play.
+frames and old-id keypoints; the example `results_url` was one the PC refuses. No script has been run on a play.
 
 Left to other open pull requests: the season, names kept by cut tracks, `08v`'s sideline rule and
 `08c`'s stale ids. Still open: `tracks.parquet.preswitches` is overwritten on a resumed switches

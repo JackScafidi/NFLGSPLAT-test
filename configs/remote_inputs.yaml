@@ -5,7 +5,6 @@
 # Without these the run stops before anything is sent.
 - {root: data_root, glob: "body_models/smplx/SMPLX_NEUTRAL.npz", required: true}
 - {root: data_root, glob: "body_models/vposer/V02_05/snapshots/*", required: true}
-- {root: data_root, glob: "body_models/vposer/V02_05/*.yaml", required: true}
 - {root: data_root, glob: "rosters/*/rosters.parquet", required: true}
 - {root: data_root, glob: "rosters/*/roster_weekly.parquet", required: true}
 - {root: third_party, glob: "SMPLest-X/main/inference.py", required: true}
