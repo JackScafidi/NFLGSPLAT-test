@@ -47,14 +47,16 @@ def _play(tmp_path, *, ocr_in_tracks=True):
     tracks.to_parquet(tmp_path / "tracks.parquet", index=False)
     rosters = tmp_path / "rosters" / "2024"
     rosters.mkdir(parents=True)
-    pd.DataFrame([dict(team="KC", jersey_number=15.0, full_name="KC Fifteen", position="QB"),
-                  dict(team="BAL", jersey_number=87.0, full_name="BAL EightySeven", position="TE")]
-                 ).to_parquet(rosters / "rosters.parquet", index=False)
+    # the game's week, so the test runs with and without 08c's roster fallback (#39 removes it)
+    pd.DataFrame([dict(team="KC", jersey_number=15.0, full_name="KC Fifteen", position="QB", week=1),
+                  dict(team="BAL", jersey_number=87.0, full_name="BAL EightySeven", position="TE", week=1)]
+                 ).to_parquet(rosters / "roster_weekly.parquet", index=False)
     return tmp_path
 
 
 def _run(play, monkeypatch):
     monkeypatch.setattr(sys, "argv", ["08c", "--play-dir", str(play), "--rosters", str(play / "rosters"),
+                                      "--season", "2024", "--week", "1", "--teams", "KC,BAL",
                                       "--saturated", "KC", "--from-cache"])
     ident.main()
     return pickle.load(open(play / "identity_resolved.pkl", "rb"))["merged"]
