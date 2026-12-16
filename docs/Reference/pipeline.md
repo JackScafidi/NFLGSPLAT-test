@@ -28,7 +28,8 @@ refine    scripts/08e_refine_cameras.py       every frame's camera onto the pain
                                               grid 9.5 -> 4.0 px, jitter p95 0.10 deg
                                               --lens (off by default): first measures the lens's
                                               radial distortion from the paint, refines on undistorted
-                                              paint, writes lens.json (calibration.lens_fit)
+                                              paint, writes lens.json (calibration.lens_fit);
+                                              --lens-zoom also fits how it changes with zoom
 shift     scripts/08d_field_offset.py --no-rows --apply
                                               reads the painted NUMERALS through the camera and
                                               votes the 5-yard shift -> cameras in the rule-book

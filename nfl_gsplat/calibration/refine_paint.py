@@ -209,7 +209,7 @@ def _smooth_deltas(rotvecs, log_f, *, window: int):
     return np.stack([sm(rv[:, d]) for d in range(3)], 1), sm(lf)
 
 
-def estimate_lens(video_path, track, *, every: int = 10, zoom: bool = True,
+def estimate_lens(video_path, track, *, every: int = 10, zoom: bool = False,
                   player_boxes_by_frame=None, log: bool = True):
     """The clip's lens from its painted yard lines (calibration.lens_fit), sampled
     every ``every``-th frame with a camera. Returns ``(LensFit, accepted)``; the

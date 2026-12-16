@@ -36,6 +36,7 @@ off their bounds (:func:`accept`).
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 import numpy as np
@@ -43,7 +44,7 @@ from scipy.optimize import least_squares
 
 from nfl_gsplat.calibration.field_landmarks import (GOAL_LINE_X_M, HALF_WIDTH_M,
                                                     YARD_LINE_SPACING_M)
-from nfl_gsplat.utils.lens import LensModel, undistort_pixels
+from nfl_gsplat.utils.lens import LensModel, max_valid_r2, undistort_pixels
 
 # A fit is applied only if (see accept): the lens terms beat the residual noise by
 # this F statistic, move the image corner this many pixels, and lower the paint's
@@ -292,7 +293,9 @@ def accept(fit: LensFit) -> bool:
     few lines near the frame's edge, so a median residual hides it), (2) it moves
     the image corner by at least MIN_CORNER_PX (smaller is not worth a change to
     every camera), (3) the paint's p90 distance from straight drops by MIN_GAIN_FRAC,
-    and (4) every coefficient stays off its bound (a fit at a bound ran away)."""
+    (4) every coefficient stays off its bound (a fit at a bound ran away), and (5) the
+    lens does not fold over inside the frame at any focal length the clip used (a
+    folded corner has no undistorted point, so every reader past it gets NaN)."""
     if not (np.isfinite(fit.before_px) and np.isfinite(fit.after_px)):
         return False
     if fit.f_stat < MIN_F or fit.corner_px < MIN_CORNER_PX:
@@ -301,7 +304,24 @@ def accept(fit: LensFit) -> bool:
         return False
     lm = fit.lens
     return (abs(lm.lam1) < 0.99 * MAX_ABS_LAM and abs(lm.lam2) < 0.99 * MAX_ABS_LAM
-            and abs(lm.slope) < 0.99 * MAX_ABS_SLOPE)
+            and abs(lm.slope) < 0.99 * MAX_ABS_SLOPE and covers_frame(lm))
+
+
+def covers_frame(lens: LensModel) -> bool:
+    """True if the lens still maps some undistorted point onto the frame's corner at the
+    clip's shortest, reference and longest focal length. In half-diagonal units the
+    corner sits at distorted radius 1; the barrel map only reaches radius
+    sqrt(s) (1 + lam1 s + lam2 s^2) before it folds over at s = max_valid_r2(lam1, lam2).
+    With lam2 = 0 that rules out lam1 < -4/27."""
+    fs = [lens.f_ref] + [f for f in (lens.f_lo, lens.f_hi) if 0.0 < f < math.inf]
+    for f in fs:
+        lam1 = lens.lam_at(f)
+        s = max_valid_r2(lam1, lens.lam2)
+        if math.isinf(s):
+            continue
+        if math.sqrt(s) * (1.0 + lam1 * s + lens.lam2 * s * s) <= 1.0:
+            return False
+    return True
 
 
 def undistort_segments(segments, K, dist):

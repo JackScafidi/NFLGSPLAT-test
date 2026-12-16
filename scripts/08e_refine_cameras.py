@@ -76,8 +76,9 @@ def main() -> None:
                     help="measure the lens's radial distortion from the paint and refine on undistorted "
                          "paint (off by default; see the module doc)")
     ap.add_argument("--lens-every", type=int, default=10, help="sample every Nth frame for the lens fit")
-    ap.add_argument("--no-lens-zoom", action="store_true",
-                    help="one distortion for the whole clip in pixels, no change with zoom")
+    ap.add_argument("--lens-zoom", action="store_true",
+                    help="also fit how the distortion changes with zoom (off: one distortion for the whole "
+                         "clip in pixels, until real footage shows a slope)")
     args = ap.parse_args()
 
     tracks = load_camera_track(args.play_dir / "cameras.npz")
@@ -90,7 +91,7 @@ def main() -> None:
 
     lens_model = None
     if args.lens:
-        fit, accepted = estimate_lens(video, track, every=args.lens_every, zoom=not args.no_lens_zoom)
+        fit, accepted = estimate_lens(video, track, every=args.lens_every, zoom=args.lens_zoom)
         lm = fit.lens
         print(f"lens: lam1 {lm.lam1:+.4f} slope {lm.slope:+.4f} (k1 {lm.k(track.K[frames[0]][0, 0], track.width, track.height)[0]:+.4f} "
               f"at frame {frames[0]}) from {fit.n_groups} yard lines on {fit.n_frames} frames; "

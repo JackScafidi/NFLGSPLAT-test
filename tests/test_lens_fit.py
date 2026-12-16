@@ -145,6 +145,23 @@ def test_accept_needs_every_test():
     assert not lf.accept(fit(f_stat=3.0))                    # no better than noise
     assert not lf.accept(fit(corner=0.5))                    # too small to be worth it
     assert not lf.accept(fit(after=float("nan")))
+    assert not lf.accept(fit(lam1=-0.16))                    # folds over inside the frame corner
+
+
+def test_covers_frame_is_the_fold_over_at_the_corner():
+    edge = -4.0 / 27.0                                       # lam2 = 0: folds exactly at the corner
+    assert lf.covers_frame(LensModel(lam1=edge + 1e-3))
+    assert not lf.covers_frame(LensModel(lam1=edge - 1e-3))
+    assert lf.covers_frame(LensModel(lam1=0.2))              # pincushion never folds
+    # the clip's widest focal length decides: lam1 -0.10 at f_ref, -0.17 at f_lo
+    zoom = LensModel(lam1=-0.10, f_ref=1000.0, slope=-0.07 / np.log(0.5), f_lo=500.0, f_hi=2000.0)
+    assert zoom.lam_at(500.0) < edge
+    assert not lf.covers_frame(zoom)
+    h = 0.5 * np.hypot(W, H)                                 # with f = h, OpenCV k1 equals lam1
+    K = np.array([[h, 0.0, W / 2], [0.0, h, H / 2], [0.0, 0.0, 1.0]])
+    corner = np.array([[W / 2 + 0.999 * h, H / 2]])
+    assert np.isfinite(undistort_pixels(corner, K, edge + 1e-3, 0.0)).all()
+    assert not np.isfinite(undistort_pixels(corner, K, edge - 1e-2, 0.0)).all()
 
 
 def test_fit_lens_needs_lines():
