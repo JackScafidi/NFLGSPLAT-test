@@ -16,7 +16,6 @@ import numpy as np
 from nfl_gsplat.calibration.cameras_io import load_camera_track
 from nfl_gsplat.render.edge_rule import edge_clipped_ids
 from nfl_gsplat.render.endzone_only_rule import beyond_sideline_span, endzone_only_ids
-from nfl_gsplat.render.blind_axis import hold_blind_axis
 from nfl_gsplat.render.depth_snap import apply_depth_reads, snap_ground
 from nfl_gsplat.render.offfield_rule import behind_the_offence, sideline_dwellers, striped_ids
 from nfl_gsplat.render import pair_rule as _pair_rule
@@ -550,7 +549,7 @@ def play_snap(play_dir) -> int | None:
 
 def load_play_timeline(play_dir: Path, model, *, poses_refit=None, poses_sideline=None,
                        stitch_ids: bool = False, place_from_refit_transl: bool = True,
-                       no_depth_snap: bool = False, blind_axis: bool = False, span_gap: int | None = None,
+                       no_depth_snap: bool = False, span_gap: int | None = None,
                        span_hold_m: float | None = None, span_presnap: str | None = None,
                        hole_hold_m: float | None = -1.0, box_twin_iou: float | None = -1.0,
                        despike_m: float | None = -1.0, weak_kit_margin: float | None = -1.0,
@@ -867,15 +866,6 @@ def load_play_timeline(play_dir: Path, model, *, poses_refit=None, poses_sidelin
                     sv_frames.setdefault(int(pid_), set()).add(int(f_))
             print(f"short-team vouch on the play: {sum(sv_counts.values())} body-frames on {len(sv_counts)} ids "
                   + str(dict(sorted(sv_counts.items()))))
-        # A body the endzone alone sees stands on the endzone's foot point, blind along the field
-        # (render.blind_axis): its x from the id's nearest sideline sightings, sliding the point
-        # along the endzone's own ray. Measured on play 1 and NOT adopted (live steps 5 -> 7, census
-        # 1.50 -> 1.60; the numbers are in the module); opt-in.
-        if blind_axis and "endzone" in tracks:
-            ground, moved = hold_blind_axis(ground, views, tracks["endzone"], frame_shift=offset or 0)
-            if moved:
-                print(f"endzone-only frames held on the sideline's x: {len(moved)} body-frames "
-                      f"(median slide {np.median(moved):.2f} m, max {max(moved):.2f})")
     pelvis_keys: set = set()     # (frame, id) placed at a refit record's pelvis: anchor_feet leaves them
     if place_from_refit_transl and refit:
         from nfl_gsplat.render.depth_snap import camera_ground_centre as _cgc
