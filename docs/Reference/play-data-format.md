@@ -33,6 +33,12 @@ Build each table with `play_data.coerce(name, df)`, the meta with `play_data.mak
 then `play_data.write(PlayData(...), out_dir)`. It checks everything before it writes and
 names the file, column and fix of the first problem.
 
+The write is all or nothing. Every file goes first into a hidden `.play_data.staging-*`
+folder inside `out_dir`, which is then renamed `.play_data.commit-*` and its files swapped
+in. A crash before the rename leaves the old files whole (`read()` skips the staging folder
+and the next write removes it); a crash during the swap leaves the `.play_data.commit-*`
+folder, and `read()` refuses the play until it is written again with `overwrite=True`.
+
 Today's viewer export converts with `play_data.from_viewer_json(json.load(f))`. It knows no
 cameras, errors or shares, so every row reads Unknown. Its `gaze` becomes `headings`, with
 the camera unknown (the export merged them); `look` and `eye` are left out.
