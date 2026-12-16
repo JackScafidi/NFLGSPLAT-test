@@ -30,6 +30,14 @@ BOUNCE = 0.06
 # gave the bodies volume but took the camera-facing kit to ~0.76 of the film's colour (the reds read maroon); leaning
 # the light toward the near sideline with more ambient keeps it at ~0.92 and the far sides still fall to 0.66.
 
+# The same light for 05k --linear, where shade multiplies LINEAR light (render.colour). Each end of the gamma set raised
+# to the curve's ~2.2, so a lit surface reads as it did on the stills the set was chosen on and --linear changes only
+# how light is SUMMED (splat edges, overlaps, --post-blur), not the tuning: the far side 0.66 -> 0.40, full light
+# 1.14 -> 1.33, the turf-lit underside 0.72 -> 0.485. Both sets go past 1 on faces turned to the light, so the
+# white kit clips there either way; that, and how dark the camera-facing red reads, is a tuning question for the
+# stills (docs Findings 2026-12-16), separate from the colour space.
+LINEAR_LIGHT = {"ambient": 0.40, "diffuse": 0.93, "bounce": 0.085}
+
 
 def lighting(normals, *, light=None, ambient: float | None = None, diffuse: float | None = None,
              bounce: float | None = None) -> np.ndarray:

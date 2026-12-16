@@ -25,3 +25,4 @@ where. Word counts are of the original text.
 | 2026-09-24 | [First-person POV (the user: "can we figure out how we can do POVs better?") + a 05p bug](render-and-viewer/2026-09-24-first-person-pov-the-user-can-we-figure-out-how-we-can-do-povs.md) | 607 |
 | 2026-09-24 | [V109: the first-person spins were the bodies' (two pose-record rules), the eye, own arms](render-and-viewer/2026-09-24-v109-the-first-person-spins-were-the-bodies-two-pose-record.md) | 756 |
 | 2026-12-16 | [Antialiased splatting and the gsplat backend: thin limbs, the field's coverage, the window cap](render-and-viewer/2026-12-16-antialiased-splatting-and-the-gsplat-backend.md) | 849 |
+| 2026-12-16 | [Colour in linear light (05k --linear): the dark fringe was the colour space, the maroon was the light](render-and-viewer/2026-12-16-colour-in-linear-light.md) | 491 |
