@@ -172,6 +172,99 @@ def miss_by_offset(keypoints: pd.DataFrame, track_a, track_b, moving, offsets, *
     return out
 
 
+SUBFRAME_STEP: float = 0.05
+N_BOOT: int = 200
+
+
+def _endzone_pairs(keypoints, track_a, track_b, moving, centre: int, *, cam_a, cam_b, min_conf):
+    """The fixed sample set for a sub-frame curve around integer offset ``centre``.
+
+    A (frame f, id, joint) is kept when the sideline has it and the endzone has the same joint at
+    frames f+centre-1, f+centre and f+centre+1, all with solved cameras, and the (f, id) keeps 2+ such
+    joints. Every fractional offset in [centre-1, centre+1] is then scored on the SAME pairs, so the
+    curve moves only with the offset, never with which samples happen to exist."""
+    k = keypoints[(keypoints["conf"] >= min_conf) & keypoints["joint"].isin(JOINTS)]
+    cols = ["frame", "global_player_id", "joint"]
+    A = k[k["cam"] == cam_a][cols + ["x", "y"]].astype({"frame": np.int64, "global_player_id": np.int64})
+    B = k[k["cam"] == cam_b][cols + ["x", "y"]].astype({"frame": np.int64, "global_player_id": np.int64})
+    for name, df in ((cam_a, A), (cam_b, B)):
+        if df.duplicated(cols).any():
+            raise CalibrationError(f"keypoints: the {name} view has a (frame, id, joint) twice; rerun 05m")
+    mv = pd.DataFrame(sorted(moving), columns=["frame", "global_player_id"]).astype(np.int64)
+    A = A.merge(mv, on=["frame", "global_player_id"])
+    A = A[_frames_ok(track_a, A["frame"].to_numpy())]
+    B = B[_frames_ok(track_b, B["frame"].to_numpy())].set_index(cols)
+    m = A.rename(columns={"x": "xa", "y": "ya"})
+    for d in (-1, 0, 1):
+        sh = B.rename(columns={"x": f"x{d:+d}", "y": f"y{d:+d}"})
+        m = m.assign(fe=m["frame"] + centre + d).merge(
+            sh, left_on=["fe", "global_player_id", "joint"], right_index=True)
+    m = m.drop(columns="fe")
+    n = m.groupby(["frame", "global_player_id"])["joint"].transform("size").to_numpy()
+    return m[n >= 2].reset_index(drop=True)
+
+
+def _miss_at(pairs, track_a, track_b, offset: float, centre: int):
+    """Per-pair miss (m) with the endzone read at sideline frame + ``offset`` (fractional, within
+    ``centre`` +- 1): keypoints linearly between the two neighbouring frames, camera by track_interp."""
+    from nfl_gsplat.calibration.track_interp import interpolate_cameras
+
+    if not centre - 1 <= offset <= centre + 1:
+        raise ValueError(f"offset {offset} outside the pair set's range {centre} +- 1")
+    f = pairs["frame"].to_numpy(np.int64)
+    te = f + float(offset)
+    i0 = np.floor(te + 1e-9).astype(np.int64)               # 1e-9: 0.1 * 3 must land on frame 0, not -1
+    a = np.clip(te - i0, 0.0, 1.0)
+    rel0 = i0 - f - centre                                  # -1, 0, or +1 (then a == 0)
+    X = pairs[["x-1", "x+0", "x+1"]].to_numpy(float)
+    Y = pairs[["y-1", "y+0", "y+1"]].to_numpy(float)
+    r = np.arange(len(f))
+    j0 = rel0 + 1
+    j1 = np.minimum(j0 + 1, 2)
+    uv_b = np.c_[(1 - a) * X[r, j0] + a * X[r, j1], (1 - a) * Y[r, j0] + a * Y[r, j1]]
+    Kb, Rb, tb = interpolate_cameras(track_b, i0 + a)
+    CA, dA = _rays(np.asarray(track_a.K, float)[f], np.asarray(track_a.R, float)[f],
+                   np.asarray(track_a.t, float)[f], pairs[["xa", "ya"]].to_numpy(float))
+    CB, dB = _rays(Kb, Rb, tb, uv_b)
+    return _miss(CA, dA, CB, dB)
+
+
+def refine_offset(keypoints, track_a, track_b, moving, best: int, *, cam_a="sideline", cam_b="endzone",
+                  min_conf: float = MIN_CONF, step: float = SUBFRAME_STEP, n_boot: int = N_BOOT,
+                  min_pairs: int = 50, seed: int = 0):
+    """Sub-frame offset around the integer optimum ``best``.
+
+    Scores offsets best-1 .. best+1 every ``step`` frames on one fixed pair set (see _endzone_pairs),
+    taking the median miss, and returns ``(offset, (lo, hi), curve)``: the minimising offset, a 90 %
+    interval from a bootstrap over players (a player's frames are correlated, so players are the
+    unit), and ``{offset: median miss}``. If the cameras are genlocked the true offset is a whole
+    number and the interval should hold it. Raises when the pairs are too few or the minimum sits on
+    the edge of the window."""
+    pairs = _endzone_pairs(keypoints, track_a, track_b, moving, int(best), cam_a=cam_a, cam_b=cam_b,
+                           min_conf=min_conf)
+    if len(pairs) < min_pairs:
+        raise CalibrationError(f"clip offset: {len(pairs)} moving keypoint pairs see the endzone on three "
+                               f"frames around {best:+d}; need {min_pairs} for a sub-frame offset")
+    n_steps = int(round(2.0 / step))
+    grid = best - 1.0 + 2.0 * np.arange(n_steps + 1) / n_steps
+    miss = np.stack([_miss_at(pairs, track_a, track_b, float(o), int(best)) for o in grid])   # [G, N]
+    med = np.median(miss, axis=1)
+    i = int(np.argmin(med))
+    if i in (0, len(grid) - 1):
+        raise CalibrationError(f"clip offset: the sub-frame miss falls to the window's edge ({grid[i]:+.2f}); "
+                               "the integer search did not find the minimum")
+    pid = pairs["global_player_id"].to_numpy()
+    players, inv = np.unique(pid, return_inverse=True)
+    rng = np.random.default_rng(seed)
+    best_boot = np.empty(n_boot)
+    for b in range(n_boot):
+        w = np.bincount(rng.integers(0, len(players), len(players)), minlength=len(players))[inv]
+        keep = np.repeat(np.arange(len(pid)), w)
+        best_boot[b] = grid[int(np.argmin(np.median(miss[:, keep], axis=1)))]
+    lo, hi = np.quantile(best_boot, [0.05, 0.95])
+    return float(grid[i]), (float(lo), float(hi)), {round(float(o), 4): float(m) for o, m in zip(grid, med)}
+
+
 def _log():
     from nfl_gsplat.utils.logging import get_logger
 
@@ -229,3 +322,19 @@ def load_clip_offset(play_dir) -> int:
     if isinstance(off, bool) or not isinstance(off, (int, float)) or not math.isfinite(off) or off != int(off):
         raise CalibrationError(f"{path}: 'offset' must be a whole number of frames, got {off!r}")
     return int(off)
+
+
+def load_clip_offset_frames(play_dir) -> float:
+    """05o's sub-frame offset (``offset_frames``): sideline frame ``f`` sits beside endzone time
+    ``f + offset`` with a fractional offset. Raises when 05o has not measured one (an older file, or
+    the refinement was refused); the whole-frame ``offset`` is never used in its place."""
+    load_clip_offset(play_dir)                              # the file itself must be sound
+    path = Path(play_dir) / OFFSET_FILE
+    off = json.loads(path.read_text()).get("offset_frames")
+    if off is None:
+        raise SetupError(f"{path}: no sub-frame offset ('offset_frames'); rerun "
+                         f"`python scripts/05o_clip_offset.py --play-dir {Path(play_dir)}` (C13) and read its "
+                         "log for why the refinement was refused")
+    if isinstance(off, bool) or not isinstance(off, (int, float)) or not math.isfinite(off):
+        raise CalibrationError(f"{path}: 'offset_frames' must be a finite number, got {off!r}")
+    return float(off)
