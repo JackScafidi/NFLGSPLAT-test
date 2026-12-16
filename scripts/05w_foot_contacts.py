@@ -20,7 +20,6 @@ managed 1 % on play 1). Nothing reads it by default: it is an input for 05x (F09
 from __future__ import annotations
 
 import argparse
-import json
 import pickle
 import sys
 from pathlib import Path
@@ -68,7 +67,9 @@ def main() -> None:
         off_path = P / "clip_offset.json"
         if not off_path.exists():
             raise SystemExit(f"{off_path} is missing: run scripts/05o_clip_offset.py first, or pass --offset")
-        offset = int(json.loads(off_path.read_text())["offset"])
+        from nfl_gsplat.render.play_timeline import clip_offset  # the one reader of clip_offset.json
+
+        offset = clip_offset(P)
     fps = float(np.load(P / "cameras.npz", allow_pickle=True)["fps"])
     cfg = ContactConfig(fps=fps, min_conf=args.min_conf)
     tracks = load_camera_track(P / "cameras.npz")
