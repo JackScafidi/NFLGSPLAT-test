@@ -1323,9 +1323,58 @@ def placed_body(state: tlm.PlayerState, model):
                     global_orient=torch.tensor(state.global_orient.reshape(1, 3).astype(np.float32)))
     verts = res.vertices[0].numpy().astype(np.float64)
     joints = res.joints[0].numpy().astype(np.float64)
+    return _place(verts, joints, state.xy)
+
+
+def _place(verts, joints, xy):
+    """placed_body's placement: the pelvis (joint 0) over ``xy``, the lowest vertex on the turf."""
     pelvis = joints[0]
-    shift = np.array([state.xy[0] - pelvis[0], state.xy[1] - pelvis[1], -verts[:, 2].min()])
+    shift = np.array([xy[0] - pelvis[0], xy[1] - pelvis[1], -verts[:, 2].min()])
     return verts + shift, joints + shift
+
+
+# The SMPL-X inputs placed_body leaves to the model's own (batch-1) parameters. A batched forward needs
+# every per-sample input at the batch size, so placed_bodies passes the model's own values, repeated.
+_MODEL_DEFAULT_INPUTS = ("transl", "jaw_pose", "leye_pose", "reye_pose", "left_hand_pose", "right_hand_pose",
+                         "expression")
+
+
+def placed_bodies(states, model, batch: int = 64):
+    """``[placed_body(s, model) for s in states]`` with one SMPL-X forward per ``batch`` states instead of one
+    per state (05k ran ~22 batch-1 forwards a frame). Every state goes through the same model; the inputs
+    placed_body does not pass (translation, jaw, eyes, hands, expression) are the model's own batch-1
+    parameters repeated to the batch, so each body is what placed_body gives it, placed by the same rule."""
+    import torch
+
+    batch = int(batch)
+    if batch < 1:
+        raise ValueError(f"placed_bodies: batch must be >= 1, got {batch}")
+    states = list(states)
+    nb = model.num_betas
+    out = []
+    with torch.no_grad():
+        for i in range(0, len(states), batch):
+            ss = states[i:i + batch]
+            n = len(ss)
+            kw = {}
+            for name in _MODEL_DEFAULT_INPUTS:
+                p = getattr(model, name, None)
+                if p is None:                     # placed_body passes none of these: an absent one stays absent
+                    continue
+                if p.shape[0] != 1:
+                    raise ValueError(f"placed_bodies: the model's {name} has batch {p.shape[0]}; it needs a "
+                                     "batch-1 model (smplx.create(..., batch_size=1)), as placed_body does")
+                kw[name] = p.detach().repeat(n, *([1] * (p.dim() - 1)))
+            res = model(betas=torch.tensor(np.stack([np.asarray(s.betas)[:nb] for s in ss]).astype(np.float32)),
+                        body_pose=torch.tensor(np.stack([np.asarray(s.body_pose).reshape(-1) for s in ss])
+                                               .astype(np.float32)),
+                        global_orient=torch.tensor(np.stack([np.asarray(s.global_orient).reshape(3) for s in ss])
+                                                   .astype(np.float32)),
+                        **kw)
+            V = res.vertices.numpy().astype(np.float64)
+            J = res.joints.numpy().astype(np.float64)
+            out.extend(_place(V[k], J[k], s.xy) for k, s in enumerate(ss))
+    return out
 
 
 def placed_vertices(state: tlm.PlayerState, model):
