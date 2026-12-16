@@ -127,6 +127,17 @@ def number_raster(number: int, size: int = 96) -> np.ndarray:
     return img > 127
 
 
+def number_window(v_template, joints_template, masks, *, height_m: float = NUMBER_HEIGHT_M) -> np.ndarray:
+    """``[V]`` bool: the jersey vertices inside the number window on the back and the front, where
+    ``paint_number`` and ``number_decal`` put any number. The pooled team texture
+    (compositing.team_texture) leaves these out: a median over different numbers is a smear."""
+    vt = np.asarray(v_template, float)
+    J = np.asarray(joints_template, float)
+    top = J[NECK_JOINT, 1] - NUMBER_TOP_M
+    return (np.asarray(masks["jersey"], bool) & (vt[:, 2] != 0) & (vt[:, 1] <= top) & (vt[:, 1] >= top - height_m)
+            & (np.abs(vt[:, 0]) <= NUMBER_HALF_WIDTH_M))
+
+
 def paint_number(colours, v_template, joints_template, masks, number: int, colour, *,
                  height_m: float = NUMBER_HEIGHT_M) -> np.ndarray:
     """Copy of ``colours`` with ``number`` painted on the jersey's back and

@@ -151,3 +151,18 @@ def test_trim_regions_sit_where_the_trim_is_and_take_the_kit_colours():
     assert np.allclose(kc[m["shoes"]], un.KITS["KC"].shoes) and np.allclose(kc[m["sleeve"]], un.KITS["KC"].sleeve)
     plain = un.dress(m, un.DEFAULT_KIT)
     assert np.allclose(plain[m["shoes"]], un.SHOE_RGB)
+
+
+def test_the_number_window_holds_every_painted_digit():
+    rng = np.random.default_rng(1)
+    vt, J = _template()
+    vt = vt.copy()
+    vt[:200, 2] = rng.choice([-0.1, 0.1], size=200)
+    masks = un.regions(vt, J)
+    win = un.number_window(vt, J, masks)
+    assert win.sum() > 20 and not win[~masks["jersey"]].any()
+    base = un.dress(masks, un.KITS["KC"])
+    for number in (1, 15, 88):
+        out = un.paint_number(base, vt, J, masks, number, un.KITS["KC"].number)
+        changed = np.any(out != base, axis=1)
+        assert changed.any() and not changed[~win].any()
