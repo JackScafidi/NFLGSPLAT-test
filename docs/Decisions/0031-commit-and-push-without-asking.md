@@ -8,7 +8,7 @@ date: 2026-12-15
 
 ## Context
 
-The root `CLAUDE.md` says "Commit or push only when the owner asks". Waiting for that yes slows the
+The root `CLAUDE.md` said "Commit or push only when the owner asks". Waiting for that yes slows the
 work and costs Claude usage.
 
 ## Decision
@@ -18,8 +18,8 @@ asking. Work still goes on a branch with a pull request. No merging and no force
 
 ## Consequences
 
-- This overrides the `CLAUDE.md` line. That line, and the test that holds it
-  (`tests/test_docs_vault.py`), have not been changed yet.
+- The `CLAUDE.md` line, and the test that holds it (`tests/test_docs_vault.py`), say this
+  since 2026-12-16, on the owner's word.
 - The other hard rules (no footage, no secrets) stand.
 
 ## Related
