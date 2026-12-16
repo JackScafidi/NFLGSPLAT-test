@@ -18,6 +18,10 @@ detection:
    back-projected ray: measurement = the two off-ray perpendicular residuals
    (small pose error is fine because the football is tiny and noisy anyway).
 
+Detections are recorded pixels: a camera with a lens (``CameraIntrinsics.dist``,
+filled by ``CameraTrack.at``) has them undistorted before triangulation and
+compared to the point projected through the lens in the one-camera update.
+
 If no cameras detect, the filter still propagates forward — this is what lets
 the ball trajectory be reconstructed across brief occlusions.
 
@@ -36,6 +40,7 @@ from nfl_gsplat.utils.geometry import (
     CameraPose,
     project_points,
     triangulate_two_views,
+    undistort_uv,
 )
 
 GRAVITY = 9.81
@@ -78,9 +83,12 @@ def _triangulate_ball_frame(
     cam_a: tuple[CameraIntrinsics, CameraPose],
     cam_b: tuple[CameraIntrinsics, CameraPose],
 ) -> np.ndarray:
-    Pa = cam_a[0].K() @ cam_a[1].extrinsic_3x4()
-    Pb = cam_b[0].K() @ cam_b[1].extrinsic_3x4()
-    return triangulate_two_views(uv_a.reshape(1, 2), uv_b.reshape(1, 2), Pa, Pb)[0]
+    Ka, Kb = cam_a[0].K(), cam_b[0].K()
+    Pa = Ka @ cam_a[1].extrinsic_3x4()
+    Pb = Kb @ cam_b[1].extrinsic_3x4()
+    ua = undistort_uv(np.asarray(uv_a, np.float64).reshape(1, 2), Ka, cam_a[0].dist)
+    ub = undistort_uv(np.asarray(uv_b, np.float64).reshape(1, 2), Kb, cam_b[0].dist)
+    return triangulate_two_views(ua, ub, Pa, Pb)[0]
 
 
 def _ray_residual_and_jacobian(
@@ -91,17 +99,18 @@ def _ray_residual_and_jacobian(
     """Return (r [2], H [2, 6]) where r is the projection residual at
     ``x_world`` for pixel ``uv`` and H is ∂(project(x))/∂x padded with zeros
     for velocity columns. Finite-difference Jacobian — small Jacobian, fast.
+    ``uv`` is a recorded pixel, so the projection goes through the lens (``intr.dist``).
     """
-    K, R, t = intr.K(), pose.R, pose.t
-    uv_pred = project_points(x_world.reshape(1, 3), K, R, t)[0]
+    K, R, t, dist = intr.K(), pose.R, pose.t, intr.dist
+    uv_pred = project_points(x_world.reshape(1, 3), K, R, t, dist)[0]
     r = uv_pred - uv
     eps = 1e-4
     H = np.zeros((2, 6), dtype=np.float64)
     for i in range(3):
         xp = x_world.copy(); xp[i] += eps
         xm = x_world.copy(); xm[i] -= eps
-        up = project_points(xp.reshape(1, 3), K, R, t)[0]
-        um = project_points(xm.reshape(1, 3), K, R, t)[0]
+        up = project_points(xp.reshape(1, 3), K, R, t, dist)[0]
+        um = project_points(xm.reshape(1, 3), K, R, t, dist)[0]
         H[:, i] = (up - um) / (2 * eps)
     return r, H
 

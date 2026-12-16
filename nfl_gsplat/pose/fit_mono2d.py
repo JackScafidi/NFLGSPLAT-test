@@ -235,10 +235,18 @@ def tilt_penalty(global_orient, cfg) -> float:
     return float(cfg.tilt_weight * max(0.0, tilt - np.radians(cfg.tilt_free_deg)))
 
 
-def project(K, R, t, X):
+def project(K, R, t, X, dist=None):
+    """``(pixels [N, 2], depth [N])``. With ``dist`` (the frame's lens ``(k1, k2)``) the pixels are the
+    recorded ones, to compare with a detection as it was recorded; None is the pinhole projection the fits
+    use (their keypoints are undistorted at load, see 05p / 05r)."""
     p = (K @ (R @ np.asarray(X, float).T + np.asarray(t, float)[:, None])).T
     z = p[:, 2:3]
-    return p[:, :2] / np.where(np.abs(z) < 1e-9, 1e-9, z), z[:, 0]
+    pix = p[:, :2] / np.where(np.abs(z) < 1e-9, 1e-9, z)
+    if dist is not None:
+        from nfl_gsplat.utils.lens import distort_pixels
+
+        pix = distort_pixels(pix, K, *dist)
+    return pix, z[:, 0]
 
 
 def _views(uv, conf, cam):

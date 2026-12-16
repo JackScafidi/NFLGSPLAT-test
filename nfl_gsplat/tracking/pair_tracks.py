@@ -25,6 +25,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from nfl_gsplat.utils.geometry import undistort_uv
+
 MIN_OVERLAP: int = 15          # frames a pair must share before its mean offset means anything
 MAX_OFFSET_M: float = 1.0      # accept a pair whose mean offset over the overlap is within this
 FRAME_OFFSETS = range(-6, 7)   # endzone clip lag searched, frames (sideline f <-> endzone f + k)
@@ -53,7 +55,11 @@ def camera_placements(det: dict, track, n_frames: int, *, on_field):
         boxes = det.get(f)
         if boxes is None or len(boxes) == 0:
             continue
-        g = ground_points((track.K[f], track.R[f], track.t[f]), feet_of(boxes))
+        feet = feet_of(boxes)
+        dist = track.distortion(f)                      # box feet are recorded pixels
+        if dist is not None:
+            feet = undistort_uv(feet, track.K[f], dist)
+        g = ground_points((track.K[f], track.R[f], track.t[f]), feet)
         ok = on_field(g)
         if ok.any():
             placements[f] = g[ok]

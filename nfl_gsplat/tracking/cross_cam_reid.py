@@ -47,6 +47,7 @@ def project_foot_points_to_field(
 
     Any detection from a camera not in ``cameras`` gets NaN. Projection is
     per-row using each row's ``frame`` column, since cameras pan/tilt per frame.
+    The foot pixel is recorded, so a camera with a lens undistorts it first.
     """
     out = df.copy()
     out["foot_x_m"] = np.nan
@@ -62,7 +63,7 @@ def project_foot_points_to_field(
         if track is None:
             continue
         intr, pose = track.at(int(frames[i]))
-        xy = project_to_plane_z0(np.array([fu[i], fv[i]]), intr.K(), pose.R, pose.t)
+        xy = project_to_plane_z0(np.array([fu[i], fv[i]]), intr.K(), pose.R, pose.t, intr.dist)
         xs[i], ys[i] = xy[0], xy[1]
     out["foot_x_m"] = xs
     out["foot_y_m"] = ys

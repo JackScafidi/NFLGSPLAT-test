@@ -160,21 +160,22 @@ def triangulate_two_views(
 ) -> np.ndarray:
     """Linear two-view triangulation. Takes ``[u, v]`` pixel pairs and 3x4
     projection matrices ``P = K @ [R|t]``; returns Nx3 world points.
+
+    PINHOLE pixels: a recorded detection from a lens with distortion goes through
+    :func:`undistort_uv` first. One batched SVD over all N points.
     """
     uv0 = np.asarray(uv0, dtype=np.float64).reshape(-1, 2)
     uv1 = np.asarray(uv1, dtype=np.float64).reshape(-1, 2)
-    N = uv0.shape[0]
-    out = np.zeros((N, 3), dtype=np.float64)
-    for i in range(N):
-        u0, v0 = uv0[i]
-        u1, v1 = uv1[i]
-        A = np.stack([
-            u0 * P0[2] - P0[0],
-            v0 * P0[2] - P0[1],
-            u1 * P1[2] - P1[0],
-            v1 * P1[2] - P1[1],
-        ])
-        _, _, Vt = np.linalg.svd(A)
-        X = Vt[-1]
-        out[i] = X[:3] / X[3]
-    return out
+    P0 = np.asarray(P0, dtype=np.float64)
+    P1 = np.asarray(P1, dtype=np.float64)
+    if uv0.shape[0] == 0:
+        return np.zeros((0, 3), dtype=np.float64)
+    A = np.stack([
+        uv0[:, 0:1] * P0[2] - P0[0],
+        uv0[:, 1:2] * P0[2] - P0[1],
+        uv1[:, 0:1] * P1[2] - P1[0],
+        uv1[:, 1:2] * P1[2] - P1[1],
+    ], axis=1)                                            # [N, 4, 4]
+    _, _, Vt = np.linalg.svd(A)
+    X = Vt[:, -1]                                         # [N, 4]
+    return X[:, :3] / X[:, 3:4]

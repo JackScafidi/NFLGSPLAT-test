@@ -2,7 +2,7 @@
 
 Inputs (one per camera, same ordering of frames and joints):
 
-- ``uv      [T, J, 2]`` pixel observations
+- ``uv      [T, J, 2]`` pixel observations, as RECORDED (with the lens's distortion)
 - ``conf    [T, J]``    per-joint regressor confidence
 
 Shared:
@@ -19,6 +19,11 @@ A (t, j) observation is **invalidated** if:
   * confidence in *any* contributing camera is below ``conf_min``, or
   * reprojection error in *any* contributing camera exceeds ``reproj_px_max``.
 
+LENS. A camera track with a lens has its observations undistorted with that
+frame's ``(k1, k2)`` before the (pinhole) triangulation, and the reprojection
+error is measured in recorded pixels (the point projected through the lens) so
+``reproj_px_max`` keeps its meaning. A pinhole track takes the old path exactly.
+
 This conservative policy is what lets the downstream SMPL-X fit trust the
 residuals — one bad joint can pull a whole pose off by tens of centimetres.
 """
@@ -33,6 +38,7 @@ from nfl_gsplat.calibration.cameras_io import CameraTrack
 from nfl_gsplat.utils.geometry import (
     project_points,
     triangulate_two_views,
+    undistort_uv,
 )
 
 
@@ -87,10 +93,12 @@ def triangulate_joints_two_view(
         Kb, Rb, tb = ib.K(), pb.R, pb.t
         Pa = Ka @ pa.extrinsic_3x4()
         Pb = Kb @ pb.extrinsic_3x4()
-        Xt = triangulate_two_views(uv_a[t], uv_b[t], Pa, Pb)      # [J, 3]
+        da, db = ia.dist, ib.dist                                   # None: pinhole
+        Xt = triangulate_two_views(undistort_uv(uv_a[t], Ka, da), undistort_uv(uv_b[t], Kb, db),
+                                   Pa, Pb)                          # [J, 3]
         X[t] = Xt
-        err_a[t] = np.linalg.norm(project_points(Xt, Ka, Ra, ta) - uv_a[t], axis=-1)
-        err_b[t] = np.linalg.norm(project_points(Xt, Kb, Rb, tb) - uv_b[t], axis=-1)
+        err_a[t] = np.linalg.norm(project_points(Xt, Ka, Ra, ta, da) - uv_a[t], axis=-1)
+        err_b[t] = np.linalg.norm(project_points(Xt, Kb, Rb, tb, db) - uv_b[t], axis=-1)
     reproj[..., 0] = err_a
     reproj[..., 1] = err_b
 

@@ -25,6 +25,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from nfl_gsplat.utils.lens import distort_pixels
+
 MIN_INSIDE: float = 0.5        # share of an id's frames inside the sideline image to call it a ghost
 MARGIN_PX: float = 20.0        # inside means this far from the frame edge
 
@@ -37,6 +39,9 @@ def _inside_sideline(xy, track, f, *, margin: float = MARGIN_PX) -> bool:
     if p[2] <= 0:
         return False
     u, v = p[0] / p[2], p[1] / p[2]
+    dist = track.distortion(f)
+    if dist is not None:            # the recorded frame's edge, not the pinhole's
+        u, v = distort_pixels(np.array([u, v]), track.K[f], *dist)
     return margin <= u <= track.width - margin and margin <= v <= track.height - margin
 
 

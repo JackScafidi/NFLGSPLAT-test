@@ -167,7 +167,7 @@ def main() -> None:
 
         x1, y1, x2, y2 = boxes[i]
         foot_uv = (0.5 * (x1 + x2), float(y2))
-        placed = place_mesh(verts, joints, foot_uv, k_mat, rot, tvec)
+        placed = place_mesh(verts, joints, foot_uv, k_mat, rot, tvec, dist=intr.dist)   # recorded foot pixel
         colour = (TEAM_RGB.get(player.team, BODY_RGB) if player is not None
                   else BODY_RGB)
         batches.append(mesh_to_gaussians(placed, faces, colour=colour))
