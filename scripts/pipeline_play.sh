@@ -16,7 +16,6 @@
 #   check     scripts/08d --los-yards (prints rulers, LOS)            -> field_offset.json
 #   endzone_paint scripts/08l (the endzone camera on ITS paint: yard lines, hash columns, mount solved) -> cameras.npz
 #             (the from-players camera sat 40-85 px off the paint on play 1; original kept as cameras_endzone_players.npz)
-#   endzone_track scripts/08h (endzone camera from the footage's motion) -> cameras.npz  [ENDZONE_TRACK=1 only; loses on triangulation]
 #   link      scripts/08b --cameras --pairing track --pair-gap 0       -> tracks.parquet (camera tracks keep ids)
 #   split     scripts/08k per-camera tracks cut where the kit changes for good -> tracks.parquet (+ _unsplit kept)
 #   identity  scripts/08c OCR -> 08i pairing by number/kit -> 08c --from-cache  -> tracks_identity.parquet, identity_resolved.pkl
@@ -195,28 +194,6 @@ if ! done_ endzone_paint; then
   # ray miss 0.213 -> 0.135 m, ankles +0.33 -> +0.05 m, mount (60,0,20) -> (88,1,21).
   "$PYN" scripts/08l_endzone_paint.py --play-dir "$P" --apply 2>&1 | grep -v "Warning\|warn" | grep -E "mount centre|players|rewritten|paint alone|Error|Traceback" || fail endzone_paint
   mark endzone_paint
-fi
-
-if ! done_ endzone_track && [ "${ENDZONE_TRACK:-0}" = 1 ]; then
-  # OPT-IN (ENDZONE_TRACK=1): measured 2026-09-08 on play 1, the footage-driven
-  # track loses on triangulation (15 players / 58 % / 10.4 px against the
-  # interpolated track's 21 / 62 % / 7.9 px) although it passes the players
-  # ruler; the feet-fitted anchors are locally right where triangulation lives.
-  log "endzone camera track from the footage's motion (08h; refuses unless the players get closer)"
-  out="$("$PYN" scripts/08h_endzone_track.py --play-dir "$P" 2>&1 | grep -v "Warning\|warn" \
-     | grep -E "anchored|reference fit|propagated|players:|wrote|refus|Error|Traceback")"
-  echo "$out"
-  if echo "$out" | grep -q "^wrote"; then
-    log "endzone track from the footage written"
-  elif echo "$out" | grep -q "does not bring the cameras' players closer"; then
-    # A measured refusal, not a failure: the interpolated endzone track stays
-    # (play 1 fresh run 2026-09-07: 1.68 -> 1.77 m; on the accumulated
-    # calibration it had passed 1.19 -> 1.03 m). The chain goes on.
-    log "endzone track from the footage REFUSED (the players did not get closer); the interpolated track stays"
-  else
-    fail endzone_track
-  fi
-  mark endzone_track
 fi
 
 if ! done_ link; then
