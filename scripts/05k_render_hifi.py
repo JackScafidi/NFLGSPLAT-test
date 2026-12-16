@@ -305,18 +305,18 @@ def main() -> None:
         field_tex, field_res = render_field_texture(res_m=args.field_tex_res_m), args.field_tex_res_m
     else:
         field_tex, field_res = render_field_texture(res_m=args.field_res_m), args.field_res_m
-    ground = None
+    ground_tex = None
     if args.field_mode == "texture":
         from nfl_gsplat.render.ground_plane import GroundTexture
 
-        ground = GroundTexture(field_tex, field_res)
+        ground_tex = GroundTexture(field_tex, field_res)
         # the splat scene keeps one invisible Gaussian in the field's place, so a frame with no bodies
         # still merges (alpha 1e-13, under the splatter's 1/255 cut: it draws nothing)
         field = batch_from_arrays(np.zeros((1, 3), np.float32), np.array([[1, 0, 0, 0]], np.float32),
                                   np.full((1, 3), -9.0, np.float32), np.array([-30.0], np.float32),
                                   np.zeros((1, 3, 1), np.float32))
         print(f"field as a texture: {field_tex.shape[1]}x{field_tex.shape[0]} at {field_res} m, "
-              f"{ground.n_levels} mip levels (render.ground_plane)")
+              f"{ground_tex.n_levels} mip levels (render.ground_plane)")
     else:
         f_xyz, f_rot, f_scale, f_opac, f_dc = texture_to_gaussians(field_tex, field_res)
         field = batch_from_arrays(f_xyz, f_rot, f_scale, f_opac, np.asarray(f_dc, np.float32)[:, :, None])
@@ -330,7 +330,7 @@ def main() -> None:
             batch.opacity[:] = np.log(a / (1 - a))
         return batch
 
-    if ground is None:
+    if ground_tex is None:
         field = tune(field)
     centre = np.median(np.concatenate([np.stack([s.xy for s in tl.states[f]])
                                        for f in frames if f in tl.states]), axis=0)
@@ -562,8 +562,8 @@ def main() -> None:
                 bg = torch.from_numpy(_sky.backdrop(np.asarray(K_v, float), np.asarray(R_v, float), np.asarray(t_v, float), args.width, args.height))
             else:
                 bg = (0.06, 0.06, 0.08)
-            if ground is not None:                # --field-mode texture: the field over the backdrop, cached by pose
-                bg = torch.from_numpy(ground.over(bg, K_v, R_v, t_v, args.width, args.height))
+            if ground_tex is not None:            # --field-mode texture: the field over the backdrop, cached by pose
+                bg = torch.from_numpy(ground_tex.over(bg, K_v, R_v, t_v, args.width, args.height))
             img = st.render(sp, K_v, R_v, t_v, crop=(0, 0, args.width, args.height), background=bg)
         frame = (255 * img.clamp(0, 1).cpu().numpy()).astype(np.uint8)
         if args.post_blur > 0:
