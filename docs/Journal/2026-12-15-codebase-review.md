@@ -16,20 +16,21 @@ date: 2026-12-15
 
 ## What was measured
 
-Nothing on footage. The CPU suite ran while the wiring was being edited, so its 11
-failures (all `tests/test_remote_*`) are not a clean baseline.
+Nothing on footage. CPU suite: 2298 passed on the branch after one test was updated; `main` had
+one failure of its own (`test_settings`).
 
-## Stopped by the usage limit (2026-12-15), uncommitted
+## After the usage limit (2026-12-16)
 
-- The Sonnet wiring agent stopped partway through; its edits (13 files) are unreviewed.
-- The 15-reviewer review workflow returned nothing.
+The wiring was reviewed and the PR opened (JackScafidi/NFLGSPLAT-test#31). A Gemini-led review of
+12 of 14 areas followed; its confirmed defects are fixed on the same branch:
+[the finding](../Findings/pipeline-and-versions/2026-12-16-wider-review-and-fixes.md).
 
 ## Next
 
-- Re-run the CPU suite on `main` for a clean baseline, then on the branch.
-- Review and finish the wiring; commit, push, open the PR.
-- Re-run the full review, then fix what it confirms.
+- Review `scripts/08*`-`09*` and the pipeline script with its configs.
+- Merge the PR (the owner).
 - Write play 1's `meta.yaml` ([checklist](../Reference/play-1-inputs.md)), then stage 8.
+- On play 1, re-measure appearance pairing: its smoothing changed.
 
 ## Related
 
