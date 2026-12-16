@@ -39,7 +39,7 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from nfl_gsplat.calibration.cameras_io import load_camera_track  # noqa: E402
-from nfl_gsplat.tracking.relabel import backup_path  # noqa: E402
+from nfl_gsplat.tracking.relabel import backup_path, cached_ids, fresh_id  # noqa: E402
 from nfl_gsplat.errors import SetupError  # noqa: E402
 from nfl_gsplat.render.play_timeline import ankle_ground, clip_offset, ground_positions  # noqa: E402
 
@@ -173,7 +173,7 @@ def main() -> None:
             continue                         # a continuation of the same man: not a switch
         plan.append((pid, cut, kind, detail, head_team, tail_team))
 
-    nxt = max(int(raw["global_player_id"].max()), int(keys["global_player_id"].max())) + 1
+    nxt = fresh_id([raw, keys], cached_ids(P, identity=blob))
     print(f"08t: bound {V_MAX:.3f} m/frame, min jump {MIN_JUMP_M} m; clip offset {offset:+d}; "
           f"{len(plan)} cuts")
     moved_total = 0
