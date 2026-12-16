@@ -548,7 +548,7 @@ def play_snap(play_dir) -> int | None:
 
 
 def load_play_timeline(play_dir: Path, model, *, poses_refit=None, poses_sideline=None,
-                       stitch_ids: bool = False, place_from_refit_transl: bool = True,
+                       place_from_refit_transl: bool = True,
                        no_depth_snap: bool = False, span_gap: int | None = None,
                        span_hold_m: float | None = None, span_presnap: str | None = None,
                        hole_hold_m: float | None = -1.0, box_twin_iou: float | None = -1.0,
@@ -556,10 +556,7 @@ def load_play_timeline(play_dir: Path, model, *, poses_refit=None, poses_sidelin
                        impossible_m: float | None = -1.0, formation_still_m: float | None = -1.0,
                        line_vouch_m: float | None = -1.0, presnap_fill: bool | None = None,
                        same_body_gap_m: float | None = -1.0):
-    """``(timeline, tracks, df, frames_all, poses)`` for a play-dir. With
-    ``stitch_ids`` the linker's fragments are joined by tracking.stitch
-    (position and speed, in field metres) and every state carries the
-    player id; the timeline's ``members`` maps it back to the fragments. ``span_gap`` is how many
+    """``(timeline, tracks, df, frames_all, poses)`` for a play-dir. ``span_gap`` is how many
     frames beyond its sideline span a two-view id is still drawn from the endzone alone
     (default timeline.MAX_GAP_FRAMES; a probe knob, see endzone_only_rule.beyond_sideline_span);
     ``span_hold_m`` drops those frames when they stand farther than this from the sideline's own
@@ -1008,18 +1005,6 @@ def load_play_timeline(play_dir: Path, model, *, poses_refit=None, poses_sidelin
                 byf[f] = (rec[0], rec[1], cache[key], rec[3])
                 n_adj += 1
         print(f"roster heights: {len(heights)} ids known ({len(weights)} with a weight), {n_adj} posed records set to them")
-    members = {}
-    if stitch_ids:
-        from nfl_gsplat.tracking.stitch import stitch
-
-        pos: dict[int, list] = {}
-        for f in frames_all:
-            for pid, xy in ground[f].items():
-                pos.setdefault(int(pid), []).append((int(f), float(xy[0]), float(xy[1])))
-        player_of = stitch(pos, fps=59.94)
-        n_before = len(pos)
-        ground, views, poses, members = tlm.relabel(ground, views, poses, player_of)
-        print(f"stitch: {n_before} ids -> {len(members)} players")
     all_bp = [v[0] for d in poses.values() for v in d.values() if v[3] == "fused"]
     all_betas = [v[2] for d in poses.values() for v in d.values() if v[3] == "fused"]
     default_pose = tlm.median_pose(all_bp) if all_bp else np.zeros((21, 3))
@@ -1036,10 +1021,9 @@ def load_play_timeline(play_dir: Path, model, *, poses_refit=None, poses_sidelin
     tl = tlm.build_timeline(frames_all, ground, poses, default_pose=default_pose,
                             default_betas=default_betas, views_by_frame=views,
                             conf_by_pid=conf_by_pid, conf_min=tlm.CONF_GATE_MIN, conf_max_run=tlm.CONF_GATE_MAX_RUN,
-                            exclude=clipped if not stitch_ids else None, lying=lying, keep=qb_keep or None,
+                            exclude=clipped, lying=lying, keep=qb_keep or None,
                             despike_m=tlm.DESPIKE_M if (despike_m is not None and despike_m < 0) else despike_m,
                             ray_centre=sideline_ground_centre(tracks) if tlm.XY_ALONG_WINDOW else None)
-    tl.members = members
     if tl.n_gated:
         print(f"joint gate: {tl.n_gated} keyframe-joints under confidence {tlm.CONF_GATE_MIN:g} SLERPed across "
               f"(runs up to {tlm.CONF_GATE_MAX_RUN} frames)")
