@@ -1,4 +1,4 @@
-"""Build a play's timeline from its play-dir (shared by 05k and 05i).
+"""Build a play's timeline from its play-dir (shared by 05k, 07l and the probes).
 
 Everything here needs the play-dir's cameras, tracks and pose caches, and the
 SMPL-X model for the single-view poses' world orientation; the pure parts
@@ -16,12 +16,10 @@ import numpy as np
 from nfl_gsplat.calibration.cameras_io import load_camera_track
 from nfl_gsplat.render.edge_rule import edge_clipped_ids
 from nfl_gsplat.render.endzone_only_rule import beyond_sideline_span, endzone_only_ids
-from nfl_gsplat.render.blind_axis import hold_blind_axis
 from nfl_gsplat.render.depth_snap import apply_depth_reads, snap_ground
 from nfl_gsplat.render.offfield_rule import behind_the_offence, sideline_dwellers, striped_ids
 from nfl_gsplat.render import pair_rule as _pair_rule
 from nfl_gsplat.render.pair_rule import mispaired_ids
-from nfl_gsplat import settings
 from nfl_gsplat.errors import SetupError
 from nfl_gsplat.render import timeline as tlm
 
@@ -87,6 +85,8 @@ def _named(play_dir) -> dict:
     """pid -> True when identity_resolved.pkl gives the id a jersey number or a role."""
     import pickle
 
+    from nfl_gsplat.identity.names import has_number
+
     f = Path(play_dir) / "identity_resolved.pkl"
     if not f.exists():
         return {}
@@ -95,7 +95,7 @@ def _named(play_dir) -> dict:
     roles = blob.get("roles", {}) or {}
     out = {}
     for pid, m in merged.items():
-        out[int(pid)] = bool(getattr(m, "jersey", 0)) or bool(roles.get(pid) or roles.get(int(pid)))
+        out[int(pid)] = has_number(m) or bool(roles.get(pid) or roles.get(int(pid)))
     return out
 
 
@@ -492,48 +492,6 @@ def _endzone_poses(P, poses, tracks, model):
     return out, n
 
 
-def _drop_against_facing_prior(P, poses, ground, views):
-    """timeline.DROP_AGAINST_PRIOR: the tracking-learnt facing prior (pose.action_class) on the placed ground tracks,
-    acting on the frames only the sideline sees."""
-    from nfl_gsplat.pose import action_class as _ac
-
-    model_path = settings.get().data_root / tlm.PRIOR_MODEL
-    ball_path = P / "ball.json"
-    if not model_path.exists() or not ball_path.exists():
-        print(f"facing prior skipped: {'no model at ' + str(model_path) if not model_path.exists() else 'no ball.json'}")
-        return poses
-    ev = json.loads(ball_path.read_text())
-    if not all(k in ev for k in ("snap", "release", "passer")):
-        print("facing prior skipped: ball.json has no snap / release / passer")
-        return poses
-    teams = {int(k): v for k, v in (_teams(P) or {}).items()}
-    roles = {int(k): v for k, v in (_roles(P) or {}).items()}
-    los = _los(P)
-    los_x = los.get("x") if isinstance(los, dict) else None
-    if los_x is None or not teams:
-        print("facing prior skipped: no line of scrimmage or teams")
-        return poses
-    xy: dict = {}
-    for f, d in ground.items():
-        for pid, v in d.items():
-            xy.setdefault(int(pid), {})[int(f)] = np.asarray(v, float)
-    snap, passer = int(ev["snap"]), int(ev["passer"])
-    at_snap = [xy[p][snap][0] for p in xy if teams.get(p) == teams.get(passer) and snap in xy[p]]
-    attack = -1.0 if (at_snap and float(np.median(at_snap)) > float(los_x)) else 1.0
-    prior = _ac.prior_table(xy, teams=teams, roles=roles, snap=snap, release=int(ev["release"]), passer=passer,
-                            los_x=float(los_x), attack=attack, model=_ac.load_model(model_path))
-    one_view = {(int(f), int(pid)) for f, d in views.items() for pid, v in d.items() if tuple(v) == ("sideline",)}
-    poses, dropped = _ac.drop_against_prior(poses, prior, one_view=one_view, min_p=_ac.PRIOR_MIN_P,
-                                            max_off_deg=_ac.PRIOR_MAX_OFF_DEG, reach=_ac.PRIOR_REACH,
-                                            frame_slack=_ac.PRIOR_FRAME_SLACK)
-    by: dict = {}
-    for p_, f_ in dropped:
-        by.setdefault(p_, []).append(f_)
-    print(f"facing prior ({len(prior)} samples): pose records facing against a confident run or backpedal on one-view "
-          f"frames dropped: {len(dropped)}" + (" -- " + ", ".join(f"{p_}: {sorted(v)}" for p_, v in sorted(by.items())) if by else ""))
-    return poses
-
-
 def keyed_pairs(play_dir, offset: int, *, tables=None, min_conf: float = None) -> set:
     """``{(frame, id)}`` with a keypoint over ``min_conf`` in any of the play's keypoint ``tables`` (default
     timeline.KEYED_TABLES), endzone rows moved to their sideline frames (``offset``: the clip offset)."""
@@ -589,23 +547,45 @@ def play_snap(play_dir) -> int | None:
     return int(d["snap"]) if d.get("snap") is not None else None
 
 
+def _depth_snap_sideline(raw_side: dict, end_ground: dict, track, *, teams=None, cm_before_snap: bool = False):
+    """``(side_ground, n_snapped, cm_pre)``: the sideline's points slid along their own rays onto the endzone's
+    (depth_snap.snap_ground). With ``cm_before_snap`` the endzone camera's common-mode offset is measured on the
+    UNSNAPPED sideline points first and every endzone point is corrected by it before the snap; ``cm_pre`` is then
+    ``(per-frame, play-wide)`` for the endzone-only bodies to reuse, else None. Measured after the snap the offset
+    has lost its component along the sideline's rays, and the snap copies that bias into every body it moves
+    (pair_rule.EZ_COMMON_MODE_BEFORE_SNAP, review finding L15). The offset is printed either way."""
+    cm_pre = None
+    if cm_before_snap:
+        end_ground, cm_per, cm_glob = _pair_rule.correct_endzone_common_mode(
+            raw_side, end_ground, min_pairs=_pair_rule.EZ_COMMON_MODE_MIN_PAIRS)
+        cm_pre = (cm_per, cm_glob)
+        print(f"endzone common mode measured before the depth snap: play-wide {cm_glob[0]:+.2f}, {cm_glob[1]:+.2f} m "
+              f"(sideline minus endzone), {len(cm_per)} frames with their own offset; every endzone point corrected "
+              f"by it before the snap")
+    else:
+        _per, g_raw = _pair_rule.common_mode_offsets(raw_side, end_ground, min_pairs=_pair_rule.EZ_COMMON_MODE_MIN_PAIRS)
+        print(f"endzone common mode on the unsnapped sideline points: {g_raw[0]:+.2f}, {g_raw[1]:+.2f} m "
+              f"(not taken out before the snap; pair_rule.EZ_COMMON_MODE_BEFORE_SNAP is off)")
+    side_ground, n_snap = snap_ground(raw_side, end_ground, track, teams=teams)
+    return side_ground, n_snap, cm_pre
+
+
 def load_play_timeline(play_dir: Path, model, *, poses_refit=None, poses_sideline=None,
-                       stitch_ids: bool = False, place_from_refit_transl: bool = True,
-                       no_depth_snap: bool = False, blind_axis: bool = False, span_gap: int | None = None,
+                       place_from_refit_transl: bool = True,
+                       no_depth_snap: bool = False, span_gap: int | None = None,
                        span_hold_m: float | None = None, span_presnap: str | None = None,
                        hole_hold_m: float | None = -1.0, box_twin_iou: float | None = -1.0,
                        despike_m: float | None = -1.0, weak_kit_margin: float | None = -1.0,
                        impossible_m: float | None = -1.0, formation_still_m: float | None = -1.0,
                        line_vouch_m: float | None = -1.0, presnap_fill: bool | None = None,
-                       same_body_gap_m: float | None = -1.0):
-    """``(timeline, tracks, df, frames_all, poses)`` for a play-dir. With
-    ``stitch_ids`` the linker's fragments are joined by tracking.stitch
-    (position and speed, in field metres) and every state carries the
-    player id; the timeline's ``members`` maps it back to the fragments. ``span_gap`` is how many
+                       same_body_gap_m: float | None = -1.0, cm_before_snap: bool | None = None):
+    """``(timeline, tracks, df, frames_all, poses)`` for a play-dir. ``span_gap`` is how many
     frames beyond its sideline span a two-view id is still drawn from the endzone alone
     (default timeline.MAX_GAP_FRAMES; a probe knob, see endzone_only_rule.beyond_sideline_span);
     ``span_hold_m`` drops those frames when they stand farther than this from the sideline's own
-    point for the man (default endzone_only_rule.HOLD_M)."""
+    point for the man (default endzone_only_rule.HOLD_M). ``cm_before_snap`` measures the endzone camera's
+    common-mode offset on the unsnapped sideline points and corrects the endzone's points before the depth snap
+    (default pair_rule.EZ_COMMON_MODE_BEFORE_SNAP)."""
     import pandas as pd
 
     P = Path(play_dir)
@@ -692,6 +672,8 @@ def load_play_timeline(play_dir: Path, model, *, poses_refit=None, poses_sidelin
     # two-camera average carried the endzone's depth error (1.9 m on id 2 of
     # play 1) and refused 9 % of the one-view records' placements against it;
     # the endzone's point stands only where the sideline has none.
+    cm_before_snap = _pair_rule.EZ_COMMON_MODE_BEFORE_SNAP if cm_before_snap is None else bool(cm_before_snap)
+    cm_pre = None                # (per-frame, play-wide) endzone common mode when measured before the depth snap
     if "sideline" in tracks:
         side_ground = ground_positions(df[df["cam"] == "sideline"], tracks, ankles=ankles, frame_shift=shift)
         # ... and the sideline cannot see along its OWN line of sight, so a body slides on that
@@ -700,7 +682,8 @@ def load_play_timeline(play_dir: Path, model, *, poses_refit=None, poses_sidelin
             end_ground = ground_positions(df[df["cam"] == "endzone"], tracks, ankles=ankles, frame_shift=shift)
             teams_of = _teams(P)
             raw_side = side_ground
-            side_ground, n_snap = snap_ground(raw_side, end_ground, tracks["sideline"], teams=teams_of)
+            side_ground, n_snap, cm_pre = _depth_snap_sideline(raw_side, end_ground, tracks["sideline"], teams=teams_of,
+                                                               cm_before_snap=cm_before_snap)
             # depths read off the film for men neither camera places along this line of sight (film_reads.json,
             # hand-read like the ball's events; depth_snap.apply_depth_reads)
             reads_path = P / "film_reads.json"
@@ -717,8 +700,11 @@ def load_play_timeline(play_dir: Path, model, *, poses_refit=None, poses_sidelin
         # a point the endzone alone places carries the endzone camera's common-mode offset (+0.45 m along the
         # field on play 1); the frame's two-view bodies measure it and it is taken out (pair_rule.common_mode_shift)
         if _pair_rule.EZ_COMMON_MODE and "endzone" in tracks:
-            cm_end = ground_positions(df[df["cam"] == "endzone"], tracks, ankles=ankles, frame_shift=shift)
-            cm_rep = _pair_rule.common_mode_shift(ground, views, side_ground, cm_end, min_pairs=_pair_rule.EZ_COMMON_MODE_MIN_PAIRS)
+            # with the offset already measured before the snap the endzone-only bodies take the same one
+            cm_end = None if cm_pre is not None else ground_positions(df[df["cam"] == "endzone"], tracks, ankles=ankles,
+                                                                       frame_shift=shift)
+            cm_rep = _pair_rule.common_mode_shift(ground, views, side_ground, cm_end, min_pairs=_pair_rule.EZ_COMMON_MODE_MIN_PAIRS,
+                                                  offsets=cm_pre)
             print(f"endzone-only points shifted by the frame's common mode: {cm_rep['moved']} body-frames "
                   f"({cm_rep['frames_own']} frames with their own offset; the play-wide offset is "
                   f"{cm_rep['global'][0]:+.2f}, {cm_rep['global'][1]:+.2f} m)")
@@ -908,15 +894,6 @@ def load_play_timeline(play_dir: Path, model, *, poses_refit=None, poses_sidelin
                     sv_frames.setdefault(int(pid_), set()).add(int(f_))
             print(f"short-team vouch on the play: {sum(sv_counts.values())} body-frames on {len(sv_counts)} ids "
                   + str(dict(sorted(sv_counts.items()))))
-        # A body the endzone alone sees stands on the endzone's foot point, blind along the field
-        # (render.blind_axis): its x from the id's nearest sideline sightings, sliding the point
-        # along the endzone's own ray. Measured on play 1 and NOT adopted (live steps 5 -> 7, census
-        # 1.50 -> 1.60; the numbers are in the module); opt-in.
-        if blind_axis and "endzone" in tracks:
-            ground, moved = hold_blind_axis(ground, views, tracks["endzone"], frame_shift=offset or 0)
-            if moved:
-                print(f"endzone-only frames held on the sideline's x: {len(moved)} body-frames "
-                      f"(median slide {np.median(moved):.2f} m, max {max(moved):.2f})")
     pelvis_keys: set = set()     # (frame, id) placed at a refit record's pelvis: anchor_feet leaves them
     if place_from_refit_transl and refit:
         from nfl_gsplat.render.depth_snap import camera_ground_centre as _cgc
@@ -1003,11 +980,6 @@ def load_play_timeline(play_dir: Path, model, *, poses_refit=None, poses_sidelin
         boxed = set(zip(df["frame"].astype(int).tolist(), df["global_player_id"].astype(int).tolist()))
         poses, n_unboxed = tlm.drop_unboxed_poses(poses, boxed)
         print(f"pose records with no box for that id on that frame in either camera: {n_unboxed} dropped (no box, no fit)")
-    if tlm.INFILL_POSES and (P / "infill_poses.pkl").exists():
-        with open(P / "infill_poses.pkl", "rb") as fh:
-            infill = pickle.load(fh)
-        poses, n_fill = tlm.apply_infill(poses, infill)
-        print(f"in-filler: {n_fill} keyframe poses taken from infill_poses.pkl (pose.infill)")
     if tlm.DROP_MERGED_BOX_POSES:
         merged = tlm.merged_box_frames(df, cam="sideline", h_ratio=tlm.MERGED_H_RATIO, w_ratio=tlm.MERGED_W_RATIO)
         keep_frames = {(int(f), int(p)) for p, recs in poses.items() for f in recs} - merged
@@ -1038,8 +1010,6 @@ def load_play_timeline(play_dir: Path, model, *, poses_refit=None, poses_sidelin
                 by_d.setdefault(p_, []).append(f_)
             print(f"pose records turning a man the long way round dropped: {len(detours)} on {len(by_d)} ids -- "
                   + ", ".join(f"{p_}: {sorted(v)}" for p_, v in sorted(by_d.items())))
-    if tlm.DROP_AGAINST_PRIOR:
-        poses = _drop_against_facing_prior(P, poses, ground, views)
     # Roster height is the one shape fact worth imposing: the regressor's
     # betas sit near neutral (1.72 m) and these players median 1.85 m.
     ident_path = P / "identity_resolved.pkl"
@@ -1066,18 +1036,6 @@ def load_play_timeline(play_dir: Path, model, *, poses_refit=None, poses_sidelin
                 byf[f] = (rec[0], rec[1], cache[key], rec[3])
                 n_adj += 1
         print(f"roster heights: {len(heights)} ids known ({len(weights)} with a weight), {n_adj} posed records set to them")
-    members = {}
-    if stitch_ids:
-        from nfl_gsplat.tracking.stitch import stitch
-
-        pos: dict[int, list] = {}
-        for f in frames_all:
-            for pid, xy in ground[f].items():
-                pos.setdefault(int(pid), []).append((int(f), float(xy[0]), float(xy[1])))
-        player_of = stitch(pos, fps=59.94)
-        n_before = len(pos)
-        ground, views, poses, members = tlm.relabel(ground, views, poses, player_of)
-        print(f"stitch: {n_before} ids -> {len(members)} players")
     all_bp = [v[0] for d in poses.values() for v in d.values() if v[3] == "fused"]
     all_betas = [v[2] for d in poses.values() for v in d.values() if v[3] == "fused"]
     default_pose = tlm.median_pose(all_bp) if all_bp else np.zeros((21, 3))
@@ -1094,10 +1052,9 @@ def load_play_timeline(play_dir: Path, model, *, poses_refit=None, poses_sidelin
     tl = tlm.build_timeline(frames_all, ground, poses, default_pose=default_pose,
                             default_betas=default_betas, views_by_frame=views,
                             conf_by_pid=conf_by_pid, conf_min=tlm.CONF_GATE_MIN, conf_max_run=tlm.CONF_GATE_MAX_RUN,
-                            exclude=clipped if not stitch_ids else None, lying=lying, keep=qb_keep or None,
+                            exclude=clipped, lying=lying, keep=qb_keep or None,
                             despike_m=tlm.DESPIKE_M if (despike_m is not None and despike_m < 0) else despike_m,
                             ray_centre=sideline_ground_centre(tracks) if tlm.XY_ALONG_WINDOW else None)
-    tl.members = members
     if tl.n_gated:
         print(f"joint gate: {tl.n_gated} keyframe-joints under confidence {tlm.CONF_GATE_MIN:g} SLERPed across "
               f"(runs up to {tlm.CONF_GATE_MAX_RUN} frames)")

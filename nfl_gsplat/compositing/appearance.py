@@ -83,64 +83,6 @@ def vertex_colours_from_view(vertices, faces, K, R, t, image_rgb, *,
     return sample_bilinear(img, uv)
 
 
-def turf_colour(image_rgb, *, step: int = 16):
-    """Median colour of a subsampled frame: the field fills most of an All-22 frame."""
-    return np.median(np.asarray(image_rgb, np.float32)[::step, ::step].reshape(-1, 3), axis=0)
-
-
-def mask_turf(sample, turf, *, dist: float):
-    """NaN out vertex samples within ``dist`` (RGB, 0..1) of the turf colour.
-
-    At 140 px a limb is 3-5 px wide and most of its vertices sample pixels
-    mixed with grass; a median over frames of those is khaki, not white or
-    red (measured: 72-84 % of a body's vertices within 0.12 of turf, and the
-    body rendered olive). A grass-coloured sample is not the body."""
-    sample = np.array(sample, np.float32, copy=True)
-    near = np.linalg.norm(sample - np.asarray(turf, np.float32)[None, :], axis=1) < dist
-    sample[near] = np.nan
-    return sample
-
-
-def mesh_edges(faces) -> np.ndarray:
-    """Unique undirected edges ``[E, 2]`` of a triangle mesh."""
-    f = np.asarray(faces, np.int64)
-    e = np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]], axis=0)
-    e = np.sort(e, axis=1)
-    return np.unique(e, axis=0)
-
-
-def roughness(colours, faces) -> float:
-    """Mean colour difference across mesh edges: speckle scores high, a
-    jersey scores low. The measure for the smoothing below."""
-    e = mesh_edges(faces)
-    c = np.asarray(colours, np.float64)
-    return float(np.abs(c[e[:, 0]] - c[e[:, 1]]).mean())
-
-
-def smooth_colours(colours, faces, *, iters: int = 4, lam: float = 0.5) -> np.ndarray:
-    """Laplacian smoothing of per-vertex colours over the mesh: each step
-    moves a vertex ``lam`` of the way to the mean of its neighbours.
-
-    WHY. At 140 px a vertex samples one to three valid pixels over the
-    play and the per-vertex median is salt-and-pepper: red, white and
-    green speckle across one jersey (the v3 fit, 2026-09-04). Four steps
-    at 0.5 blend over a few centimetres, below the jersey-to-pants scale,
-    and the speckle averages out. Not the fit's job: its smoothness term
-    fights the data term on every noisy pixel."""
-    c = np.array(colours, np.float64, copy=True)
-    e = mesh_edges(faces)
-    n = len(c)
-    deg = np.bincount(e.ravel(), minlength=n).astype(np.float64)
-    for _ in range(int(iters)):
-        acc = np.zeros_like(c)
-        np.add.at(acc, e[:, 0], c[e[:, 1]])
-        np.add.at(acc, e[:, 1], c[e[:, 0]])
-        mean = acc / np.maximum(deg, 1.0)[:, None]
-        has = deg > 0
-        c[has] = (1.0 - lam) * c[has] + lam * mean[has]
-    return c
-
-
 def median_colours(samples, *, fallback):
     """Median over ``[F, V, 3]`` frame samples, ignoring NaN; ``fallback`` where none."""
     samples = np.asarray(samples, np.float64)
