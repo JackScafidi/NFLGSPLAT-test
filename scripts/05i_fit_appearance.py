@@ -39,6 +39,7 @@ import numpy as np
 
 from nfl_gsplat.calibration.cameras_io import load_camera_track
 from nfl_gsplat.errors import SetupError
+from nfl_gsplat.utils.geometry import project_points
 from nfl_gsplat.utils.logging import get_logger
 from nfl_gsplat import settings
 
@@ -191,7 +192,7 @@ def main() -> None:
                     Kf = K + torch.zeros_like(K).index_put(
                         (torch.tensor([0, 1], device=args.device),
                          torch.tensor([2, 2], device=args.device)), shift)
-                    img = st.render(scene, Kf, ob.R, ob.t, crop=crop, background=target)
+                    img = st.render(scene, Kf, ob.R, ob.t, crop=crop, background=target, dist=ob.dist)
                     loss = (img - target).abs().mean()
                     if not loss.requires_grad:
                         break                        # nothing of the body in this crop
@@ -201,7 +202,7 @@ def main() -> None:
                     (torch.tensor([0, 1], device=args.device),
                      torch.tensor([2, 2], device=args.device)), shift.detach()))
             with torch.no_grad():
-                img = st.render(scene, K, ob.R, ob.t, crop=crop, background=target)
+                img = st.render(scene, K, ob.R, ob.t, crop=crop, background=target, dist=ob.dist)
                 # Turf pixels are not evidence about the body (the loss skips
                 # them, fit_appearance.turf_pixel_weight); the measure must
                 # skip them too, or a khaki body wins the held-out L1.
@@ -223,13 +224,17 @@ def main() -> None:
                     continue
                 intr, pose = tr.at(f)
                 K, R, t = intr.K(), pose.R, pose.t
+                dist = tr.distortion(f)                  # None: a pinhole track, as before
                 img = reader.get(cam, f)
-                ob = fa.FrameObs(image=img, K=K, R=R, t=t, vertices=verts)
+                ob = fa.FrameObs(image=img, K=K, R=R, t=t, vertices=verts, dist=dist)
                 # A body outside the frame, or clipped to a sliver, renders to
                 # background with no gradient and crashes the fit.
                 q = (K @ (R @ verts.T + t.reshape(3, 1))).T
                 inside = (q[:, 2] > 0.1)
-                uv = q[inside, :2] / np.maximum(q[inside, 2:], 1e-9)
+                if dist is None:
+                    uv = q[inside, :2] / np.maximum(q[inside, 2:], 1e-9)
+                else:                                    # the film pixel; NaN (past the lens's fold-over) is out
+                    uv = project_points(verts[inside], K, R, t, dist)
                 frac_in = float(((uv[:, 0] >= 0) & (uv[:, 0] < img.shape[1]) &
                                  (uv[:, 1] >= 0) & (uv[:, 1] < img.shape[0])).mean()) if len(uv) else 0.0
                 cw, ch = fa.crop_for(ob, margin_px=6)[2:]
@@ -238,7 +243,7 @@ def main() -> None:
                 (obs_test if (args.holdout and i % args.holdout == 0) else obs_train).append(ob)
                 if not (args.holdout and i % args.holdout == 0):
                     sample = vertex_colours_from_view(verts, faces, K, R, t, img,
-                                                      min_facing=args.min_facing)
+                                                      min_facing=args.min_facing, dist=dist)
                     if args.turf_mask:
                         sample = mask_turf(sample, turf_colour(img), dist=TURF_DIST)
                     samples.append(sample.astype(np.float16))

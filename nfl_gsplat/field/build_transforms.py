@@ -74,6 +74,15 @@ def build_transforms_json(
     ``out_path``) since nerfstudio resolves ``file_path`` relative to the
     transforms.json directory.
 
+    LENS. A track with a lens (``CameraTrack.has_distortion``) gives each of its
+    frames that frame's OpenCV ``k1, k2`` (``p1 = p2 = 0``), and the file then
+    carries NO top-level ``k1/k2/p1/p2`` nor ``fl_x/fl_y/cx/cy``: nerfstudio's
+    dataparser treats any top-level distortion key as fixed for the whole file
+    and ignores every frame's (``distort_fixed``), and a top-level ``fl_x``
+    likewise overrides every frame's focal, which would pair each frame's k1
+    (derived from its own focal) with another frame's zoom. With no lens the
+    file is the one written before lenses existed, byte for byte.
+
     Frames whose track confidence is at or below ``min_conf`` are DROPPED. A
     zero-confidence frame does not carry "a slightly worse camera" -- it carries
     a camera interpolated from its nearest valid neighbour, which during an
@@ -103,6 +112,14 @@ def build_transforms_json(
         "k1": 0.0, "k2": 0.0, "p1": 0.0, "p2": 0.0,
         "frames": [],
     }
+    lens = any(tracks[c].has_distortion for c in frames_by_cam if c in tracks)
+    if lens:
+        if camera_model != "OPENCV":
+            raise SetupError(f"build_transforms: a track has a radial lens, which nerfstudio reads only "
+                             f"for camera_model OPENCV, not {camera_model!r}.")
+        # Per-frame intrinsics and distortion, or nerfstudio applies the top-level ones to every frame.
+        for key in ("fl_x", "fl_y", "cx", "cy", "k1", "k2", "p1", "p2"):
+            del out[key]
 
     # Seed point cloud. splatfacto has no COLMAP output to initialise from --
     # both feeds are tripods, so there are only two camera centres in the whole
@@ -135,7 +152,7 @@ def build_transforms_json(
                 rel = img_path.relative_to(root)
             except ValueError:
                 rel = img_path
-            out["frames"].append({
+            rec = {
                 "file_path": str(rel).replace("\\", "/"),
                 "transform_matrix": c2w.tolist(),
                 "fl_x": float(K[0, 0]),
@@ -145,7 +162,10 @@ def build_transforms_json(
                 "w": intr.width,
                 "h": intr.height,
                 "camera": cam_name,
-            })
+            }
+            if lens:                       # nerfstudio's per-frame OPENCV keys; 0 for a pinhole camera
+                rec.update(k1=float(intr.k1), k2=float(intr.k2), p1=0.0, p2=0.0)
+            out["frames"].append(rec)
 
     if dropped:
         for cam_name, idxs in sorted(dropped.items()):

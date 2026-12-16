@@ -98,8 +98,18 @@ def covariance3d(scene: SceneParams) -> torch.Tensor:
     return M @ M.transpose(1, 2)
 
 
-def project(scene: SceneParams, K, R, t):
-    """``(means2d [N, 2], cov2d [N, 2, 2], depth [N])`` through a pinhole camera."""
+def _has_dist(dist) -> bool:
+    return dist is not None and (float(dist[0]) != 0.0 or float(dist[1]) != 0.0)
+
+
+def project(scene: SceneParams, K, R, t, dist=None):
+    """``(means2d [N, 2], cov2d [N, 2, 2], depth [N])`` through a pinhole camera, or
+    with ``dist = (k1, k2)`` through the film's radial lens (utils.lens, OpenCV's
+    convention): each mean is distorted and its covariance pushed through the
+    distortion's local Jacobian too, so a film camera's render lands in the film's
+    own geometry with no resample. A Gaussian past the lens's fold-over radius
+    (utils.lens.max_valid_r2) gets depth -1, which :func:`render` culls: the film
+    never records it, and its distorted position would fold back into the frame."""
     dev = scene.xyz.device
     # K may be a tensor with gradient (the fit's principal-point shift).
     K = (K.to(dev, torch.float32) if torch.is_tensor(K)
@@ -109,6 +119,9 @@ def project(scene: SceneParams, K, R, t):
     Xc = scene.xyz @ Rc.T + tc                                  # [N, 3]
     z = Xc[:, 2].clamp_min(MIN_DEPTH)
     fx, fy, cx, cy = K[0, 0], K[1, 1], K[0, 2], K[1, 2]
+    Sigma_c = Rc @ covariance3d(scene) @ Rc.T                   # [N, 3, 3]
+    if _has_dist(dist):
+        return _project_distorted(Xc, z, fx, fy, cx, cy, Sigma_c, float(dist[0]), float(dist[1]))
     u = fx * Xc[:, 0] / z + cx
     v = fy * Xc[:, 1] / z + cy
     zero = torch.zeros_like(z)
@@ -116,19 +129,51 @@ def project(scene: SceneParams, K, R, t):
         torch.stack([fx / z, zero, -fx * Xc[:, 0] / (z * z)], 1),
         torch.stack([zero, fy / z, -fy * Xc[:, 1] / (z * z)], 1),
     ], 1)                                                       # [N, 2, 3]
-    Sigma_c = Rc @ covariance3d(scene) @ Rc.T                   # [N, 3, 3]
     cov2d = J @ Sigma_c @ J.transpose(1, 2)
     cov2d = cov2d + PIXEL_EPS * torch.eye(2, device=dev)
     return torch.stack([u, v], 1), cov2d, Xc[:, 2]
 
 
+def _project_distorted(Xc, z, fx, fy, cx, cy, Sigma_c, k1: float, k2: float):
+    """:func:`project`'s lens branch. Normalised ``x = X/Z``, ``s = 1 + k1 r^2 + k2 r^4``,
+    ``x_d = s x``; the Jacobian of ``x_d`` in ``x`` is ``s I + 2 (k1 + 2 k2 r^2) x x^T``,
+    chained between the pinhole's ``d x / d X`` and the focal lengths."""
+    from nfl_gsplat.utils.lens import max_valid_r2
+
+    dev = Xc.device
+    x = Xc[:, 0] / z
+    y = Xc[:, 1] / z
+    r2 = x * x + y * y
+    s = 1.0 + k1 * r2 + k2 * r2 * r2
+    ds = 2.0 * (k1 + 2.0 * k2 * r2)                             # d s / d x = ds * x
+    u = fx * (s * x) + cx
+    v = fy * (s * y) + cy
+    D = torch.stack([torch.stack([s + ds * x * x, ds * x * y], 1),
+                     torch.stack([ds * x * y, s + ds * y * y], 1)], 1)      # [N, 2, 2]
+    zero = torch.zeros_like(z)
+    Jn = torch.stack([torch.stack([1.0 / z, zero, -x / z], 1),
+                      torch.stack([zero, 1.0 / z, -y / z], 1)], 1)          # [N, 2, 3]
+    F = torch.stack([fx, fy]).reshape(1, 2, 1)
+    J = F * (D @ Jn)
+    cov2d = J @ Sigma_c @ J.transpose(1, 2)
+    cov2d = cov2d + PIXEL_EPS * torch.eye(2, device=dev)
+    depth = Xc[:, 2]
+    lim = max_valid_r2(k1, k2)
+    if np.isfinite(lim):
+        depth = torch.where(r2.detach() <= lim, depth, torch.full_like(depth, -1.0))
+    return torch.stack([u, v], 1), cov2d, depth
+
+
 def render(scene: SceneParams, K, R, t, *, crop, background=(0.10, 0.12, 0.14),
-           chunk: int = 2048, return_transmittance: bool = False):
+           chunk: int = 2048, return_transmittance: bool = False, dist=None):
     """``[h, w, 3]`` linear RGB of the crop ``(x0, y0, w, h)``, differentiable
     in colour, scale multiplier and opacity. Pixel ``(i, j)`` of the crop is
     image coordinate ``(x0 + j, y0 + i)``. ``background`` is an RGB triple or
     an ``[h, w, 3]`` image the body is composited over (the fit passes the
-    frame crop itself, so uncovered pixels cost nothing).
+    frame crop itself, so uncovered pixels cost nothing). ``dist = (k1, k2)``
+    renders in a film camera's distorted geometry (:func:`project`); give it
+    whenever the render is compared with or laid over that camera's film, and
+    None (a pinhole) for a virtual camera.
 
     Sparse throughout: a Gaussian contributes only to the pixels within
     WINDOW_SIGMAS of its centre, the (pixel, Gaussian) pairs are sorted by
@@ -139,7 +184,7 @@ def render(scene: SceneParams, K, R, t, *, crop, background=(0.10, 0.12, 0.14),
     """
     x0, y0, w, h = [int(v) for v in crop]
     dev = scene.xyz.device
-    means, cov, depth = project(scene, K, R, t)
+    means, cov, depth = project(scene, K, R, t, dist)
     keep = depth > MIN_DEPTH
     order = torch.argsort(depth[keep])
     idx = torch.nonzero(keep, as_tuple=True)[0][order]       # depth rank == position

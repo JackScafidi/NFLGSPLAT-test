@@ -34,6 +34,9 @@ class FrameObs:
     R: np.ndarray
     t: np.ndarray
     vertices: np.ndarray     # [V, 3] world, placed for this frame
+    # The film camera's radial lens (k1, k2) at this frame (CameraTrack.distortion),
+    # None for a pinhole: the crop, the seen test and the render all project through it.
+    dist: tuple[float, float] | None = None
 
 
 @dataclass
@@ -84,11 +87,23 @@ def _image01(img) -> np.ndarray:
     return img.astype(np.float32)
 
 
+def _film_uv(ob: FrameObs, ok) -> np.ndarray:
+    """Film pixels of ``ob.vertices[ok]`` through the lens (``ob.dist`` is set)."""
+    from nfl_gsplat.utils.geometry import project_points
+
+    return project_points(np.asarray(ob.vertices, float)[ok], np.asarray(ob.K, float),
+                          np.asarray(ob.R, float), np.asarray(ob.t, float), ob.dist)
+
+
 def crop_for(ob: FrameObs, *, margin_px: int = 6):
     """``(x0, y0, w, h)`` around the body's projected vertices, inside the image."""
     q = (ob.K @ (ob.R @ np.asarray(ob.vertices, float).T + np.asarray(ob.t, float).reshape(3, 1))).T
     ok = q[:, 2] > st.MIN_DEPTH
-    uv = q[ok, :2] / q[ok, 2:]
+    if ob.dist is None:
+        uv = q[ok, :2] / q[ok, 2:]
+    else:
+        uv = _film_uv(ob, ok)
+        uv = uv[np.isfinite(uv).all(axis=1)]
     Hh, Ww = ob.image.shape[:2]
     x0 = int(max(0, np.floor(uv[:, 0].min()) - margin_px))
     y0 = int(max(0, np.floor(uv[:, 1].min()) - margin_px))
@@ -106,7 +121,10 @@ def seen_vertices(faces, obs: list[FrameObs]) -> np.ndarray:
         cam = -np.asarray(ob.R).T @ np.asarray(ob.t).reshape(3)
         facing = np.einsum("ij,ij->i", n, cam[None, :] - v) > 0
         q = (ob.K @ (ob.R @ v.T + np.asarray(ob.t).reshape(3, 1))).T
-        uv = q[:, :2] / np.maximum(q[:, 2:], 1e-9)
+        if ob.dist is None:
+            uv = q[:, :2] / np.maximum(q[:, 2:], 1e-9)
+        else:                                        # NaN (behind, past the fold-over) is not inside
+            uv = _film_uv(ob, np.ones(len(v), bool))
         Hh, Ww = ob.image.shape[:2]
         inside = (q[:, 2] > 0) & (uv[:, 0] >= 0) & (uv[:, 0] < Ww) & (uv[:, 1] >= 0) & (uv[:, 1] < Hh)
         s = facing & inside
@@ -149,7 +167,7 @@ def fit_body(colour0, faces, obs: list[FrameObs], cfg: FitConfig | None = None):
         turf = np.median(image01[::16, ::16].reshape(-1, 3), axis=0)
         frames.append((base, (x0, y0, w, h), target,
                        torch.as_tensor(np.asarray(ob.K, np.float32), device=dev),
-                       ob.R, ob.t, turf_pixel_weight(target, turf, cfg.turf_dist)))
+                       ob.R, ob.t, turf_pixel_weight(target, turf, cfg.turf_dist), ob.dist))
     log_scale_mult = torch.zeros(n_v, device=dev, requires_grad=True)
     opacity_logit = frames[0][0].opacity_logit.clone().requires_grad_(True)
     shift = torch.zeros(len(frames), 2, device=dev, requires_grad=cfg.translation)
@@ -167,7 +185,7 @@ def fit_body(colour0, faces, obs: list[FrameObs], cfg: FitConfig | None = None):
         # One frame's graph at a time: summing every render into one loss kept
         # tens of GB alive for backward (54 GB on a 60-frame body). Gradients
         # accumulate across frames; one optimiser step per iteration.
-        for fi, (base, crop, target, K, R, t, not_turf) in enumerate(frames):
+        for fi, (base, crop, target, K, R, t, not_turf, dist) in enumerate(frames):
             scene = st.SceneParams(xyz=base.xyz, rot=base.rot, log_scale=base.log_scale,
                                    colour=colour, log_scale_mult=log_scale_mult,
                                    opacity_logit=opacity_logit, sh_k=base.sh_k)
@@ -176,7 +194,7 @@ def fit_body(colour0, faces, obs: list[FrameObs], cfg: FitConfig | None = None):
                 Kf = K + torch.zeros_like(K).index_put(
                     (torch.tensor([0, 1], device=dev), torch.tensor([2, 2], device=dev)), shift[fi])
             img, T = st.render(scene, Kf, R, t, crop=crop, background=target,
-                               return_transmittance=True)
+                               return_transmittance=True, dist=dist)
             if not img.requires_grad:                # no Gaussian touched this crop
                 continue
             weight = (1.0 - T.detach()).clamp(0, 1) ** cfg.coverage_power * not_turf

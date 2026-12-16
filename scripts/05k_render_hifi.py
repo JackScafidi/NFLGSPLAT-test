@@ -323,7 +323,9 @@ def main() -> None:
               f"({int(view_track.width)}x{int(view_track.height)} scaled to {args.width}x{args.height})")
 
     def broadcast_view(f):
-        """``(K, R, t)`` of the broadcast camera at frame ``f`` (the last solved frame at or before it)."""
+        """``(K, R, t, dist)`` of the broadcast camera at frame ``f`` (the last solved frame at or before it).
+        ``dist`` is its lens (None for a pinhole track): the render lands in the film's own geometry. A radial k1
+        is in normalised coordinates, so scaling K to --width/--height leaves it unchanged."""
         g = min(int(f), len(view_track.conf) - 1)
         while g > 0 and view_track.conf[g] <= 0:
             g -= 1
@@ -331,7 +333,7 @@ def main() -> None:
         sx, sy = args.width / float(view_track.width), args.height / float(view_track.height)
         K[0, :] *= sx
         K[1, :] *= sy
-        return K, np.asarray(view_track.R[g], float), np.asarray(view_track.t[g], float)
+        return K, np.asarray(view_track.R[g], float), np.asarray(view_track.t[g], float), view_track.distortion(g)
 
     path = None
     if args.follow:
@@ -528,16 +530,17 @@ def main() -> None:
         sp = st.SceneParams.from_batch(scene, device=args.device)
         if path is not None and f in path:
             R_v, t_v = look_at(*path[f])
+        dist_v = None                             # a virtual camera is a pinhole
         if view_track is not None:
-            K_v, R_v, t_v = broadcast_view(f)
+            K_v, R_v, t_v, dist_v = broadcast_view(f)
         with torch.no_grad():
             if args.sky:
                 from nfl_gsplat.render import sky as _sky
 
-                bg = torch.from_numpy(_sky.backdrop(np.asarray(K_v, float), np.asarray(R_v, float), np.asarray(t_v, float), args.width, args.height))
+                bg = torch.from_numpy(_sky.backdrop(np.asarray(K_v, float), np.asarray(R_v, float), np.asarray(t_v, float), args.width, args.height, dist=dist_v))
             else:
                 bg = (0.06, 0.06, 0.08)
-            img = st.render(sp, K_v, R_v, t_v, crop=(0, 0, args.width, args.height), background=bg)
+            img = st.render(sp, K_v, R_v, t_v, crop=(0, 0, args.width, args.height), background=bg, dist=dist_v)
         frame = (255 * img.clamp(0, 1).cpu().numpy()).astype(np.uint8)
         if args.post_blur > 0:
             import cv2

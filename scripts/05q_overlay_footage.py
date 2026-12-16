@@ -40,6 +40,7 @@ import torch
 
 from nfl_gsplat.pose.forward_kinematics import SMPLX_BODY_PARENTS
 from nfl_gsplat.render.play_timeline import clip_offset, load_play_timeline
+from nfl_gsplat.utils.geometry import project_points
 from nfl_gsplat import settings
 
 COLOUR = {"KC": (40, 40, 230), "BAL": (240, 240, 240), "?": (0, 220, 220)}
@@ -59,9 +60,14 @@ def placed_joints(state, model):
 
 
 def project(track, f, X):
+    """``(uv, depth)`` of world points ``X`` on camera ``track``'s film at frame ``f``: through its lens
+    when it has one (CameraTrack.distortion; NaN past the lens's fold-over), else the pinhole."""
     K, R, t = track.K[f], track.R[f], track.t[f]
     p = (K @ (R @ np.asarray(X, float).T + t[:, None])).T
-    return p[:, :2] / p[:, 2:3], p[:, 2]
+    dist = track.distortion(f)
+    if dist is None:
+        return p[:, :2] / p[:, 2:3], p[:, 2]
+    return project_points(X, K, R, t, dist), p[:, 2]
 
 
 def draw_skeleton(img, uv, depth, colour, thickness=2):

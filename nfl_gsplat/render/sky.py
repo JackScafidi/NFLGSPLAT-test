@@ -150,12 +150,22 @@ def bowl_hits(C, rays):
     return kind, A, D, Z
 
 
-def backdrop(K, R, t, width: int, height: int, *, seed: int = 7) -> np.ndarray:
+def backdrop(K, R, t, width: int, height: int, *, seed: int = 7, dist=None) -> np.ndarray:
     """``[height, width, 3]`` float RGB in [0, 1]: turf, the stands and their crowd where each pixel's ray meets the
-    ground, a night sky where it does not."""
+    ground, a night sky where it does not. ``dist = (k1, k2)``: the image is a film camera's (05k --view-camera), so
+    each pixel's ray is the lens's (the pixel undistorted first, utils.lens) and the backdrop bends with the film."""
     K = np.asarray(K, float); R = np.asarray(R, float); t = np.asarray(t, float).reshape(3)
     C = -R.T @ t                                                          # camera centre in world
     u, v = np.meshgrid(np.arange(width, dtype=float) + 0.5, np.arange(height, dtype=float) + 0.5)
+    if dist is not None and (float(dist[0]) != 0.0 or float(dist[1]) != 0.0):
+        from nfl_gsplat.utils.lens import undistort_pixels
+
+        uv = undistort_pixels(np.stack([u, v], -1), K, float(dist[0]), float(dist[1]))
+        if not np.isfinite(uv).all():
+            raise ValueError(f"sky.backdrop: the lens (k1 {float(dist[0]):.4g}, k2 {float(dist[1]):.4g}) folds over "
+                             "inside the frame, so some film pixels have no ray: the clip's lens (cameras.npz <cam>_lens or "
+                             "lens.json) is wrong at this zoom. Refit it, or delete lens.json for pinhole cameras.")
+        u, v = uv[..., 0], uv[..., 1]                                     # pinhole pixels: rays and horizon below
     pix = np.stack([u, v, np.ones_like(u)], -1)                           # [h, w, 3]
     rays = pix @ (R.T @ np.linalg.inv(K)).T                               # world ray directions
     rz = rays[..., 2]
@@ -166,8 +176,8 @@ def backdrop(K, R, t, width: int, height: int, *, seed: int = 7) -> np.ndarray:
     img = np.empty((height, width, 3), float)
     # sky where the ray never meets the ground: dark above, glowing toward the horizon
     left, right = horizon_rows(K, R, width)
-    hz = left + (right - left) * (u[0] - 0.5) / max(1, width - 1)
-    d = v - hz[None, :]                                                   # < 0 above the horizon
+    hz = left + (right - left) * (u - 0.5) / max(1, width - 1)
+    d = v - hz                                                            # < 0 above the horizon
     rim = max(1.0, RIM_PX_FRAC * height)
     g = np.clip(1.0 + d / rim, 0.0, 1.0)[..., None]
     img[:] = np.asarray(SKY_TOP)[None, None, :] * (1 - g) + np.asarray(SKY_RIM)[None, None, :] * g
