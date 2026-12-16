@@ -219,7 +219,7 @@ def main() -> None:
           f"on a merged box, {n_wide_kept} wide boxes kept by the {args.merged_rule} rule); {n_rej} keypoint outliers "
           f"rejected")
     if not jobs:
-        raise SystemExit("nothing to fit")
+        print("nothing to fit")                                # not a failure: the pipeline goes on to render
     if args.workers > 1 and len(jobs) > 1:
         with Pool(args.workers) as pool:
             results = pool.map(_p05._fit_job, jobs, chunksize=1)
