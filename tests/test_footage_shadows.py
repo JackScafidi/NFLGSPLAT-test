@@ -281,10 +281,13 @@ def test_paint_lines_continue_through_a_filled_hole(play):
     _frames, _feet, field, est = play
     filled_tex, filled = ft.fill_holes(est.texture, est.count, res_m=RES)
     cov = ft.paint_coverage(RES, field.shape)
-    line = filled & (cov > 0.9)
+    # A 4-inch line covers a fraction of a 0.25 m texel once the paint is drawn as area
+    # coverage, so scale the expected contrast by the coverage instead of asking for white.
+    line = filled & (cov > 0.3)
     assert line.sum() >= 4                                   # the 50-yard line crosses the hole
     turf = filled & (cov == 0)
-    assert filled_tex[line].astype(float).mean() > filled_tex[turf].astype(float).mean() + 80
+    contrast = filled_tex[line].astype(float).mean() - filled_tex[turf].astype(float).mean()
+    assert contrast > 60 * float(cov[line].mean()), contrast
 
 
 def test_holes_are_not_extended_past_the_footage_edge():
