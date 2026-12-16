@@ -16,19 +16,19 @@ date: 2026-12-15
 
 ## What was measured
 
-Nothing on footage. CPU suite: 2298 passed on the branch after one test was updated; `main` had
+Nothing on footage. CPU suite on the branch: 2316 passed, 20 skipped (`946e538`); `main` had
 one failure of its own (`test_settings`).
 
 ## After the usage limit (2026-12-16)
 
 The wiring was reviewed and the PR opened (JackScafidi/NFLGSPLAT-test#31). A Gemini-led review of
-12 of 14 areas followed; its confirmed defects are fixed on the same branch:
-[the finding](../Findings/pipeline-and-versions/2026-12-16-wider-review-and-fixes.md).
+all 14 areas followed; its confirmed defects are fixed on the same branch
+([the finding](../Findings/pipeline-and-versions/2026-12-16-wider-review-and-fixes.md)). The
+swarm's 66 open PRs were checked again ([verdicts](../Findings/pipeline-and-versions/2026-12-16-second-look-at-the-swarm-pr-review.md)).
 
 ## Next
 
-- Review `scripts/08*`-`09*` and the pipeline script with its configs.
-- Merge the PR (the owner).
+- Merge the open PRs in the verdicts' order, this one last (the owner).
 - Write play 1's `meta.yaml` ([checklist](../Reference/play-1-inputs.md)), then stage 8.
 - On play 1, re-measure appearance pairing: its smoothing changed.
 
