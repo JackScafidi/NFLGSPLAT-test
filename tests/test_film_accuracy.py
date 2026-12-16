@@ -180,6 +180,7 @@ def test_cli_writes_the_table_and_summary(tmp_path):
     track = _track()
     write_camera_track(P / "cameras.npz", {"sideline": track}, fps=59.94)
     (P / "play_end.json").write_text(json.dumps({"snap": 1, "end": 4, "start": 0, "tail": 0}))
+    (P / "clip_offset.json").write_text(json.dumps({"offset": 0}))   # 07n reads it; strict after #23
     rows, doc = [], {"bodies": {}}
     for f in range(T):
         J = _body()
