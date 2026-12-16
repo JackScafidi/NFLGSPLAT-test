@@ -85,16 +85,22 @@ def rig(tmp_path):
     log = tmp_path / "calls.log"
     env = {k: v for k, v in os.environ.items() if not k.startswith("NFLG_")}
     env.update(NFLG_PY_NFLGSPLAT=str(stub), NFLG_PY_SMPLX=str(stub),
-               NFLG_DIAG_DIR=str(tmp_path / "diag"), STUB_LOG=str(log))
+               NFLG_DIAG_DIR=str(tmp_path / "diag"), STUB_LOG=str(log),
+               RED="KC", WHITE="BAL", OFFENCE="KC", SEASON="2024", WEEK="1")
+    play.mkdir()
+    (play / "recon.npz").write_bytes(b"")          # the play's own solve (08 --from-paint)
 
     def run(*extra, fail=None, **opts):
         log.write_text("", encoding="utf-8")
         e = dict(env, **{k: str(v) for k, v in opts.items()})
+        e = {k: v for k, v in e.items() if v != "<unset>"}
         if fail:
             e["STUB_FAIL"] = fail
         proc = subprocess.run(["bash", str(SCRIPT), str(play), "side.mp4", "end.mp4", "24", *extra],
                               env=e, capture_output=True, text=True, timeout=120)
-        calls = [ln.split()[0] for ln in log.read_text(encoding="utf-8").splitlines()]
+        lines = log.read_text(encoding="utf-8").splitlines()
+        run.args = lines
+        calls = [ln.split()[0] for ln in lines]
         return proc, calls
 
     def markers():
@@ -228,3 +234,42 @@ def test_a_failure_points_at_the_stage_log_and_it_holds_the_traceback(rig):
     log = play / "logs" / "keypoints.log"
     assert f"the stage's whole output: {log}" in proc.stdout
     assert "ValueError: the line the console filter drops" in log.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("unset", ["RED", "WHITE", "OFFENCE", "SEASON", "WEEK"])
+def test_the_plays_facts_have_no_play_1_defaults(rig, unset):
+    """They defaulted to KC, BAL, KC on offence, week 1 and season 2024, so another
+    game ran on play 1's rosters without a word."""
+    run, markers, _, _ = rig
+    proc, calls = run(**{unset: "<unset>"})
+    assert proc.returncode == 1
+    assert f"not set: {unset}" in proc.stdout
+    assert calls == [] and markers() == set()
+
+
+def test_offence_must_be_one_of_the_two_teams(rig):
+    run, *_ = rig
+    proc, calls = run(OFFENCE="SEA")
+    assert proc.returncode == 1 and "neither RED=KC nor WHITE=BAL" in proc.stdout
+    assert calls == []
+
+
+def test_the_game_reaches_every_identity_and_roles_call(rig):
+    run, *_ = rig
+    run(RED="SEA", WHITE="ARI", OFFENCE="ARI", SEASON="2025", WEEK="7")
+    c08 = [a for a in run.args if a.startswith("08c_identity_all22.py")]
+    assert len(c08) == 5
+    assert all("--season 2025 --week 7 --teams SEA,ARI --saturated SEA" in a for a in c08)
+    (roles,) = [a for a in run.args if a.startswith("08n_role_builds.py")]
+    assert "--offence ARI --season 2025" in roles
+
+
+def test_export_needs_the_plays_own_solve(rig):
+    """It fell back to the diagnostics folder's all22_reconstruction.npz: whichever
+    play 08 solved last."""
+    run, markers, _, play = rig
+    (play / "recon.npz").unlink()
+    proc, calls = run()
+    assert proc.returncode == 1
+    assert "run with --from-paint" in proc.stdout and "FAILED at export" in proc.stdout
+    assert calls == []

@@ -1,12 +1,12 @@
 #!/usr/bin/env python
 """Builds for the unnamed ids from their pre-snap role (identity.roles).
 
-    python scripts/08n_role_builds.py --play-dir <P> --offence KC [--dry-run]
+    python scripts/08n_role_builds.py --play-dir <P> --offence KC --season 2024 [--dry-run]
 
 Reads the sideline ground positions (ankle keypoints where present), the boxes, the
 identity; finds the snap, the pre-snap window and the line of scrimmage; assigns a
 role per id (OL DL LB DB WR TE RB QB) and gives every UNNAMED id its role's median
-roster height and weight (KC/BAL 2024). Rewrites identity_resolved.pkl (original kept as
+roster height and weight (the season's roster). Rewrites identity_resolved.pkl (original kept as
 identity_resolved_prerole.pkl); the fits (05p) and the timeline read the build from it.
 """
 from __future__ import annotations
@@ -25,16 +25,36 @@ from nfl_gsplat.identity.roles import (POSITION_BUILDS, apply_role_builds, assig
                                        roles_from_roster, snap_frame, track_ends, WINDOW_BEFORE, WINDOW_MARGIN)
 from nfl_gsplat.render.play_timeline import ankle_ground, ground_positions
 from nfl_gsplat import settings
+from nfl_gsplat.errors import SetupError
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--play-dir", required=True, type=Path)
     ap.add_argument("--offence", required=True, help="the team with the ball (KC, BAL, ...)")
-    ap.add_argument("--rosters", type=Path, default=settings.get().data_root / "rosters/2024/rosters.parquet")
+    ap.add_argument("--season", type=int, default=None,
+                    help="the game's season: its roster (data/rosters/<season>/rosters.parquet) gives "
+                         "each role's median build and each named id's position")
+    ap.add_argument("--rosters", type=Path, default=None,
+                    help="the roster file (default: from --season)")
+    ap.add_argument("--allow-default-builds", action="store_true",
+                    help="with no roster, use the built-in KC/BAL 2024 medians (identity.roles."
+                         "POSITION_BUILDS) and name no position from the roster")
     ap.add_argument("--snap", type=int, default=None, help="snap frame (default: found from the motion)")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
+    if args.rosters is None and args.season is not None:
+        args.rosters = settings.get().data_root / "rosters" / str(args.season) / "rosters.parquet"
+    if args.rosters is None or not args.rosters.exists():
+        # It used to fall back to KC/BAL 2024's medians without a word, and the
+        # 2024 file was the default for every season.
+        if not args.allow_default_builds:
+            raise SetupError(
+                (f"no roster at {args.rosters}" if args.rosters is not None else "neither --season nor --rosters given")
+                + ". Fetch the season's roster (python scripts/fetch_nflverse_rosters.py --season <season>), "
+                  "or pass --allow-default-builds to use KC/BAL 2024's position medians.")
+        print("no roster: KC/BAL 2024 position medians (--allow-default-builds)")
+        args.rosters = None
     P = args.play_dir
     tracks = load_camera_track(P / "cameras.npz")
     fps = float(np.load(P / "cameras.npz", allow_pickle=True)["fps"])
@@ -55,7 +75,7 @@ def main() -> None:
     summary = presnap_summary(ground, df, window)
     los, sign, yc = line_of_scrimmage(summary, teams, args.offence)
     roles = assign_roles(summary, teams, args.offence, los, sign, yc)
-    roster = pd.read_parquet(args.rosters) if args.rosters.exists() else None
+    roster = pd.read_parquet(args.rosters) if args.rosters is not None else None
     builds = position_builds(roster, {args.offence} | {t for t in teams.values() if t}) if roster is not None else POSITION_BUILDS
     n_formation = len(roles)
     # the roster's position beats the formation for a named id: it is ground truth, and the

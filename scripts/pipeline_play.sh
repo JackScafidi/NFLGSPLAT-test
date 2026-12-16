@@ -90,8 +90,21 @@ DIAG="$NFLG_DIAG_DIR"; mkdir -p "$DIAG"
 
 P="$1"; SIDE="$2"; END="$3"; LOS="$4"; shift 4
 PLAY="$(basename "$P")"
-RED="${RED:-KC}"; WHITE="${WHITE:-BAL}"          # the saturated and the white kit (08f, render.uniform)
-OFFENCE="${OFFENCE:-$RED}"                       # the team with the ball: its formation gives the roles (08n)
+# The play's facts. No defaults: until 2026-12 they defaulted to play 1's (KC, BAL,
+# week 1, season 2024, KC on offence), so a second game ran on the wrong rosters and
+# printed nothing to say so. configs/plays/<play>.yaml sets them for a remote run.
+RED="${RED:-}"; WHITE="${WHITE:-}"               # the saturated and the white kit's team codes (08c, 08f, render.uniform)
+OFFENCE="${OFFENCE:-}"                           # the team with the ball: its formation gives the roles (08n)
+SEASON="${SEASON:-}"; WEEK="${WEEK:-}"           # the game's season and week: 08c reads that week's roster
+missing=""
+for v in RED WHITE OFFENCE SEASON WEEK; do [ -n "${!v}" ] || missing="$missing $v"; done
+if [ -n "$missing" ]; then
+  echo "the play's options are not set:$missing. Set them in the environment or in configs/plays/<play>.yaml"
+  echo "under options:, e.g. RED=KC WHITE=BAL OFFENCE=KC SEASON=2024 WEEK=1 for BAL at KC, 2024 week 1."
+  exit 1
+fi
+[ "$OFFENCE" = "$RED" ] || [ "$OFFENCE" = "$WHITE" ] || { echo "OFFENCE=$OFFENCE is neither RED=$RED nor WHITE=$WHITE"; exit 1; }
+case "$SEASON$WEEK" in *[!0-9]*) echo "SEASON=$SEASON and WEEK=$WEEK must be numbers"; exit 1;; esac
 SEED_FROM="${SEED_FROM:-}"                       # a solved play-dir of the same game: its sideline mount seeds 08
 GRID_PX="${GRID_PX:-}"                           # widen 08's grid judge for ONE play (px); printed with the verdict
 FRESH=0; FROM_PAINT=0
@@ -177,7 +190,10 @@ fi
 
 if ! done_ export; then
   begin export "export (08b)"
-  RECON="$P/recon.npz"; [ -f "$RECON" ] || RECON="$DIAG/all22_reconstruction.npz"
+  # The play's own solve. It used to fall back to the diagnostics folder's
+  # all22_reconstruction.npz, which is whichever play 08 solved last (play 1's).
+  RECON="$P/recon.npz"
+  [ -f "$RECON" ] || { echo "no $RECON: run with --from-paint to solve this play"; fail export; }
   "$PYN" scripts/08b_export_play_dir.py --recon "$RECON" --root "$ROOT" --sideline "$SIDE" --endzone "$END" --out "$P" \
      2>&1 | keep | grep -v "Warning\|warn" | grep -E "cameras:|linked|tracks.parquet" || fail export
   # Every later stage reads the clips from the play-dir (05l, 08e, 05c, 05i,
@@ -294,11 +310,11 @@ fi
 
 if ! done_ identity; then
   begin identity "identity (08c)"
-  "$PYN" scripts/08c_identity_all22.py --play-dir "$P" --week 1 --saturated "$RED" $KICK_FLAG 2>&1 | keep | grep -v "Warning\|warn" | grep -E "OCR:|kit split|Error" || fail identity
+  "$PYN" scripts/08c_identity_all22.py --play-dir "$P" --season "$SEASON" --week "$WEEK" --teams "$RED,$WHITE" --saturated "$RED" $KICK_FLAG 2>&1 | keep | grep -v "Warning\|warn" | grep -E "OCR:|kit split|Error" || fail identity
   # pair the camera tracks by appearance (number, kit) then position (08i), and name the paired ids
   "$PYN" scripts/08i_pair_by_appearance.py --play-dir "$P" 2>&1 | keep | grep -v "Warning\|warn" || fail identity
   cp "$P/tracks_identity.parquet" "$P/tracks.parquet"
-  "$PYN" scripts/08c_identity_all22.py --play-dir "$P" --week 1 --saturated "$RED" $KICK_FLAG --from-cache 2>&1 | keep | grep -v "Warning\|warn" | tail -6 || fail identity
+  "$PYN" scripts/08c_identity_all22.py --play-dir "$P" --season "$SEASON" --week "$WEEK" --teams "$RED,$WHITE" --saturated "$RED" $KICK_FLAG --from-cache 2>&1 | keep | grep -v "Warning\|warn" | tail -6 || fail identity
   # --saturated: the coloured kit's team is RED by construction (rule D, the
   # kit decides the roster, 2026-09-05); the roster vote prints as a check.
   mark identity
@@ -340,7 +356,7 @@ if ! done_ repair; then
   "$PYN" scripts/08i_pair_by_appearance.py --play-dir "$P" --tracks "$P/tracks_identity_unpaired.parquet" --lag "$LAG" 2>&1 | keep | grep -v "Warning\|warn" | tail -2 || fail repair
   "$PYS" scripts/08m_relabel_caches.py --play-dir "$P" --old "$P/tracks.parquet" --new "$P/tracks_identity.parquet" 2>&1 | keep | grep -v "Warning\|warn" || fail repair
   cp "$P/tracks_identity.parquet" "$P/tracks.parquet"
-  "$PYN" scripts/08c_identity_all22.py --play-dir "$P" --week 1 --saturated "$RED" $KICK_FLAG --from-cache 2>&1 | keep | grep -v "Warning\|warn" | tail -3 || fail repair
+  "$PYN" scripts/08c_identity_all22.py --play-dir "$P" --season "$SEASON" --week "$WEEK" --teams "$RED,$WHITE" --saturated "$RED" $KICK_FLAG --from-cache 2>&1 | keep | grep -v "Warning\|warn" | tail -3 || fail repair
   mark repair
 fi
 
@@ -350,7 +366,7 @@ if ! done_ twins; then
   # their ankle rays on the turf, not by their boxes. The ids change, so 08c names them again.
   begin twins "fold the ids that hold one body (08o), name them again"
   "$PYS" scripts/08o_merge_twins.py --play-dir "$P" 2>&1 | keep | grep -v "Warning\|warn" || fail twins
-  "$PYN" scripts/08c_identity_all22.py --play-dir "$P" --week 1 --saturated "$RED" $KICK_FLAG --from-cache 2>&1 | keep | grep -v "Warning\|warn" | tail -2 || fail twins
+  "$PYN" scripts/08c_identity_all22.py --play-dir "$P" --season "$SEASON" --week "$WEEK" --teams "$RED,$WHITE" --saturated "$RED" $KICK_FLAG --from-cache 2>&1 | keep | grep -v "Warning\|warn" | tail -2 || fail twins
   mark twins
 fi
 
@@ -376,7 +392,7 @@ if ! done_ pair; then
   if [ -s "$P/pair_proposal.json" ] && grep -q '"rejected": null' "$P/pair_proposal.json"; then
     "$PYN" scripts/08s_apply_pairs.py --play-dir "$P" $PAIR_APPLY 2>&1 | keep \
        | grep -v "Warning\|warn" | grep -E "proposals|moved|gives up|now has|Error|Traceback" || fail pair
-    "$PYN" scripts/08c_identity_all22.py --play-dir "$P" --week 1 --saturated "$RED" $KICK_FLAG --from-cache 2>&1 | keep | grep -v "Warning\|warn" | tail -2 || fail pair
+    "$PYN" scripts/08c_identity_all22.py --play-dir "$P" --season "$SEASON" --week "$WEEK" --teams "$RED,$WHITE" --saturated "$RED" $KICK_FLAG --from-cache 2>&1 | keep | grep -v "Warning\|warn" | tail -2 || fail pair
   else
     log "pair: no proposal survived the gate; tables unchanged"
   fi
@@ -425,7 +441,7 @@ if ! done_ roles; then
   # role, the role gives the position group's roster height and weight (08n) -- read by the fits
   # (05p) and the render, so it must run BEFORE the refit.
   begin roles "builds for the unnamed ids from the pre-snap formation (08n, offence $OFFENCE)"
-  "$PYN" scripts/08n_role_builds.py --play-dir "$P" --offence "$OFFENCE" 2>&1 | keep | grep -v "Warning\|warn" | tail -4 || fail roles
+  "$PYN" scripts/08n_role_builds.py --play-dir "$P" --offence "$OFFENCE" --season "$SEASON" 2>&1 | keep | grep -v "Warning\|warn" | tail -4 || fail roles
   mark roles
 fi
 

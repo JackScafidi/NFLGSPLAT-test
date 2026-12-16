@@ -8,3 +8,6 @@ from_paint: true
 options:
   RED: KC
   WHITE: BAL
+  OFFENCE: KC
+  SEASON: 2024
+  WEEK: 1
