@@ -139,6 +139,9 @@ def main() -> None:
     ap.add_argument("--ball", action="store_true",
                     help="draw the football from <play-dir>/ball.json (08y_ball_path.py); the holder's arms carry it "
                          "and the passer throws it (render.carry)")
+    ap.add_argument("--cm-before-snap", action="store_true",
+                    help="measure the endzone camera's common-mode offset on the UNSNAPPED sideline points and correct every "
+                         "endzone point by it before the depth snap (pair_rule.EZ_COMMON_MODE_BEFORE_SNAP, L15; off by default)")
     ap.add_argument("--throw-hand", default="R", choices=["R", "L"], help="the passer's throwing hand")
     ap.add_argument("--no-resume", dest="resume", action="store_false",
                     help="re-render frames whose PNG already exists (default: skip them)")
@@ -192,7 +195,8 @@ def main() -> None:
             print(f"teams by colour: {tbc_path.name} absent (08f refused or not run); identity teams kept")
 
     tl, tracks, df, frames_all, poses = load_play_timeline(
-        P, model, poses_refit=args.poses_refit, poses_sideline=args.poses_sideline)
+        P, model, poses_refit=args.poses_refit, poses_sideline=args.poses_sideline,
+        cm_before_snap=True if args.cm_before_snap else None)
     if args.gait:
         from nfl_gsplat.render.gait import gait_timeline
 
