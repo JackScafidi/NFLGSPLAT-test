@@ -367,19 +367,16 @@ def gauss_newton(fn, jac, x0, *, max_iter: int = 30, tol: float = 1e-10):
     return x, cost, it
 
 
-def estimate_sigma_px(track, cfg: PathConfig, default: float = 2.0) -> float:
-    """The per-frame pixel noise of a track, from its own jitter.
-
-    For three consecutive solved frames, the second difference of where they put the middle frame's
-    field points is the camera noise (6 sigma^2 per coordinate if it is white) plus the true motion's
-    acceleration, which over one frame is far smaller. The robust spread (1.4826 MAD) over every such
-    triple gives sigma; ``default`` when fewer than 10 triples exist."""
+def _triples(track) -> np.ndarray:
+    """Frames whose own camera and both neighbours' are solved."""
     conf = np.asarray(track.conf, float)
-    mid = np.flatnonzero((conf[1:-1] > 0) & (conf[:-2] > 0) & (conf[2:] > 0)) + 1
-    if len(mid) < 10:
-        return default
-    mid = mid[np.linspace(0, len(mid) - 1, min(len(mid), 200)).round().astype(int)]
-    c = PathConfig(**{**cfg.__dict__, "heights": (0.0,), "points_per_frame": 8})
+    return np.flatnonzero((conf[1:-1] > 0) & (conf[:-2] > 0) & (conf[2:] > 0)) + 1
+
+
+def _second_difference_px(track, mid, cfg: PathConfig) -> np.ndarray:
+    """[len(mid), P, 2]: for each frame in ``mid``, the second difference over frames mid-1, mid,
+    mid+1 of where the track puts the ground points frame mid sees."""
+    c = PathConfig(**{**cfg.__dict__, "heights": (0.0,)})
     X = sample_points(track, mid, c)
     K = np.asarray(track.K, float)
     R = np.asarray(track.R, float)
@@ -389,9 +386,39 @@ def estimate_sigma_px(track, cfg: PathConfig, default: float = 2.0) -> float:
         f = mid + d
         uv, _ = project(X, R[f], C[f], K[f, 0, 0], K[f, 1, 1] / K[f, 0, 0], K[f, 0, 2], K[f, 1, 2])
         uvs.append(uv)
-    d2 = (uvs[2] - 2 * uvs[1] + uvs[0]).reshape(-1)
+    return uvs[2] - 2 * uvs[1] + uvs[0]
+
+
+def estimate_sigma_px(track, cfg: PathConfig, default: float = 2.0) -> float:
+    """The per-frame pixel noise of a track, from its own jitter.
+
+    For three consecutive solved frames, the second difference of where they put the middle frame's
+    field points is the camera noise (6 sigma^2 per coordinate if it is white) plus the true motion's
+    acceleration, which over one frame is far smaller. The robust spread (1.4826 MAD) over every such
+    triple gives sigma; ``default`` when fewer than 10 triples exist."""
+    mid = _triples(track)
+    if len(mid) < 10:
+        return default
+    mid = mid[np.linspace(0, len(mid) - 1, min(len(mid), 200)).round().astype(int)]
+    d2 = _second_difference_px(track, mid, PathConfig(**{**cfg.__dict__, "points_per_frame": 8})).reshape(-1)
     mad = np.median(np.abs(d2 - np.median(d2)))
     return float(max(1.4826 * mad / np.sqrt(6.0), 0.1))
+
+
+def track_jitter_px(track, cfg: PathConfig = PathConfig()) -> np.ndarray:
+    """Per frame [T], how much a still ground point jitters in the image, from the track alone.
+
+    The RMS over the ground points frame i sees of the length of the second difference (frames
+    i-1, i, i+1) of where the track puts them, in px / frame^2: the part of a fixed point's image
+    motion that a camera moving at constant velocity does not explain. White per-frame camera noise
+    of sigma px per coordinate reads sqrt(12) sigma; a smooth pan or zoom reads near 0. NaN where
+    the frame or a neighbour is unsolved (conf <= 0)."""
+    out = np.full(len(np.asarray(track.conf)), np.nan)
+    mid = _triples(track)
+    if len(mid):
+        d2 = _second_difference_px(track, mid, cfg)
+        out[mid] = np.sqrt(np.mean(np.sum(d2 ** 2, -1), -1))
+    return out
 
 
 @dataclass

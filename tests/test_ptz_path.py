@@ -9,7 +9,7 @@ import pytest
 from nfl_gsplat.calibration.cameras_io import CameraTrack
 from nfl_gsplat.calibration.ptz_path import (PathConfig, PtzPath, _centres, _MeasuredData,
                                              estimate_sigma_px, ground_slide_px, project,
-                                             sample_points, smooth_track)
+                                             sample_points, smooth_track, track_jitter_px)
 from nfl_gsplat.calibration.track_interp import _so3_exp
 from nfl_gsplat.errors import CalibrationError
 
@@ -195,6 +195,20 @@ def test_errors(tr_true):
         smooth_track(tr_true, PathConfig(centre="median"))
     with pytest.raises(ValueError, match="loss"):
         smooth_track(tr_true, PathConfig(loss="tukey"))
+
+
+def test_track_jitter_reads_the_noise_from_the_track_alone(tr_true, tr_noisy, res_noisy):
+    j_true, j_in, j_out = (track_jitter_px(t) for t in (tr_true, tr_noisy, res_noisy.track))
+    assert np.isnan(j_in[[0, -1]]).all() and np.isfinite(j_in[1:-1]).all()
+    assert np.nanmedian(j_true) < 0.2                            # a smooth pan and zoom: 0.06 px/frame^2
+    injected = np.sqrt(np.mean(ground_slide_px(tr_noisy, tr_true) ** 2) / 2)
+    assert np.nanmedian(j_in) == pytest.approx(np.sqrt(12) * injected, rel=0.3)   # 9.0 against 10.2
+    assert np.nanmedian(j_out) < np.nanmedian(j_in) / 10         # 9.0 -> 0.49
+    conf = np.ones(T)
+    conf[50] = 0.0
+    gapped = make_track(tr_noisy.K, tr_noisy.R, _centres(tr_noisy), conf)
+    j = track_jitter_px(gapped)
+    assert np.isnan(j[[49, 50, 51]]).all() and np.isfinite(j[[48, 52]]).all()
 
 
 # ------------------------------------------------------------------------- the analytic Jacobian
