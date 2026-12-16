@@ -408,7 +408,9 @@ def rigid_start_2d(rest_joints, ground_xy, cam, uv, conf, forward, base_cfg, ini
 
     bp = np.zeros(base_cfg.body_pose_dim) if init_body_pose is None else np.asarray(init_body_pose, float).reshape(-1)
     uvs, confs, cams = _views(uv, conf, cam)
-    uv, conf, (K, R, t) = uvs[0], confs[0], cams[0]              # the start is scored on the first view
+    uv, conf, (K, R, t) = next((v for v in zip(uvs, confs, cams)   # the start is scored on the first view
+                                if (np.asarray(v[1], float) >= min_conf).any()),   # that saw a joint
+                               (uvs[0], confs[0], cams[0]))
     use = np.asarray(conf, float) >= min_conf
     best = None
     if init_orient is not None:

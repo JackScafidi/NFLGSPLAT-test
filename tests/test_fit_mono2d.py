@@ -476,3 +476,19 @@ def test_vposer_term_pulls_the_fit_toward_plausible_poses_at_little_reprojection
         out[w] = (float(pp.scores(pp.load(), params[-1][bp_slice].reshape(1, 21, 3))[0]), float(rep[-1]))
     assert out[0.01][0] < out[0.0][0]
     assert out[0.01][1] < out[0.0][1] + 3.0
+
+
+def test_the_start_heading_comes_from_the_view_that_saw_the_joints():
+    from nfl_gsplat.pose.fit_mono2d import rigid_start_2d
+
+    rest = _rest()
+    forward = fk_forward(rest)
+    K = intrinsics(1920, 1080, fov_deg=12.0)
+    cams = [(K, *look_at(np.array(eye), np.array([0.0, 0.0, 1.0]))) for eye in ([0.0, -100.0, 40.0], [100.0, 0.0, 30.0])]
+    p_true = _pack_params(np.zeros(63), np.array([0.0, 0.0, np.pi / 2]), np.zeros(3))
+    p_true[-1] -= sole_height(forward(p_true))
+    J = forward(p_true)
+    uvs = [project(*cam, J)[0] for cam in cams]
+    start, err = rigid_start_2d(rest, J[0, :2], cams, uvs, [np.zeros(22), np.ones(22)], forward, SMPLXFitConfig())
+    assert err < 3.0, err
+    assert np.abs(forward(start) - J).max() < 0.05
