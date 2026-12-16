@@ -18,11 +18,12 @@ Both cameras' position, orientation and lens on every frame, and the time offset
 - The endzone clip is offset from the sideline clip (play 1: -15 frames), measured from moving players (`scripts/05o`).
 - `05o` also writes a sub-frame offset (`offset_frames`) with a 90% interval; nothing uses it unless asked (`05n --fractional-offset`). Not yet measured on a real play.
 - The joint solve keeps the camera at least 1 m above the field, so a mirrored hash labeling can't fit a camera under the turf ([0015](../Decisions/0015-camera-above-the-field.md)).
+- Each frame's camera is still solved on its own, so a still foot jitters with the per-frame noise. An opt-in smoother (`ptz_path.smooth_track`) fits each camera's whole path as one smooth pan, tilt and zoom on one tripod centre. Run it with `python scripts/08zb_smooth_cameras.py --play-dir <play-dir>` (prints the measurement; `--apply` writes, keeping `cameras_before_smooth.npz`), or `SMOOTH_CAMERAS=1` in the pipeline. It writes only if the jitter drops and the median ground slide stays under 3 px for both cameras. On synthetic footage it cut ground-point jitter 8.6 to 0.5 px/frame², and the slide against the truth 3.5 to 1.4 px; not yet measured on a real play.
 
 ## Where in the code
 
-- `nfl_gsplat/calibration/`: `from_paint.py`, `endzone_paint.py`, `joint_solve.py`, `cameras_io.py`
-- `scripts/08_reconstruct_all22.py`, `08e_refine_cameras.py`, `08d_field_offset.py`, `08l_endzone_paint.py`
+- `nfl_gsplat/calibration/`: `from_paint.py`, `endzone_paint.py`, `joint_solve.py`, `cameras_io.py`, `ptz_path.py`
+- `scripts/08_reconstruct_all22.py`, `08e_refine_cameras.py`, `08d_field_offset.py`, `08l_endzone_paint.py`, `08zb_smooth_cameras.py`
 - `nfl_gsplat/pose/clip_offset.py`: the clip offset
 
 ## Notes
