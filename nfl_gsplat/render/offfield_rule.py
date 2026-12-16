@@ -99,7 +99,7 @@ def striped_ids(df, video, *, cam: str = "sideline", ratio: float = STRIPE_RATIO
     g_all = df[(df["cam"] == cam) & (df["track_id"] >= 0)]
     cap = cv2.VideoCapture(str(video))
     out = set()
-    for pid, g in g_all.groupby("track_id"):
+    for pid, g in g_all.groupby("global_player_id"):          # track_id goes stale after 08s/08t/08u
         g = g.sort_values("frame")
         pick = g.iloc[np.linspace(0, len(g) - 1, min(n_frames, len(g))).astype(int)]
         vals = []

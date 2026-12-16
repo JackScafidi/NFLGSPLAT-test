@@ -47,3 +47,27 @@ def test_bodies_behind_the_offence_are_officials():
     got = behind_the_offence(ground, -24.0, 1.0)
     assert got == {3}
     assert behind_the_offence(ground, -24.0, 1.0, ids={1, 2}) == set()   # the rule can be limited
+
+
+def test_striped_ids_names_the_player_not_the_stale_tracker_id(monkeypatch):
+    """08s/08t/08u relabel global_player_id and leave track_id behind."""
+    import cv2
+    import pandas as pd
+
+    from nfl_gsplat.render import offfield_rule
+
+    class Clip:
+        def set(self, *a):
+            pass
+
+        def read(self):
+            return True, np.zeros((100, 100, 3), np.uint8)
+
+        def release(self):
+            pass
+
+    monkeypatch.setattr(cv2, "VideoCapture", lambda _path: Clip())
+    monkeypatch.setattr(offfield_rule, "stripe_stats", lambda _crop: (1e9, 1e9))
+    df = pd.DataFrame([{"cam": "sideline", "track_id": 3, "global_player_id": 41, "frame": f,
+                        "bbox_x1": 10, "bbox_y1": 10, "bbox_x2": 60, "bbox_y2": 90} for f in range(10)])
+    assert offfield_rule.striped_ids(df, "clip.mp4") == {41}

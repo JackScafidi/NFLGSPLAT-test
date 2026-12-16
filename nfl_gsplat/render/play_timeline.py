@@ -958,7 +958,7 @@ def load_play_timeline(play_dir: Path, model, *, poses_refit=None, poses_sidelin
     # referee, the umpire and a marker 14.5 m behind the line, one of them named from the 83 on
     # his back. No offensive player lines up that deep.
     behind = set()
-    ez_only = {int(p) for p, g in df[df["track_id"] >= 0].groupby("track_id") if set(g["cam"]) == {"endzone"}}
+    ez_only = {int(p) for p, g in df[df["track_id"] >= 0].groupby("global_player_id") if set(g["cam"]) == {"endzone"}}
     los = _line_of_scrimmage(P)
     if los is not None and ez_only:
         behind = behind_the_offence(ground, los["x"], los["sign"], ids=ez_only)
