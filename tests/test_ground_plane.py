@@ -291,3 +291,18 @@ def test_05k_field_mode_flags(monkeypatch):
     assert args.field_mode == "texture" and args.field_tex_res_m == pytest.approx(0.05)
     with pytest.raises(SystemExit):
         _parse_05k(base + ["--field-mode", "warp"], monkeypatch)
+
+
+@pytest.mark.parametrize("max_aniso", [64, 200])
+def test_many_taps_neither_wrap_nor_collide(max_aniso):
+    """n_taps was an int8 and the pixel sort key was ``two * 64 + n_taps``: at 64+ taps the blocks mixed and at
+    128+ the count wrapped negative. A grazing view needs hundreds of taps; a constant texture must stay constant."""
+    h, w = 400, 400
+    bgr = (62, 122, 58)
+    gt = GroundTexture(_const(h, w, bgr), RES, _patch(h, w, x_min=-10.0, y_max=10.0), max_aniso=max_aniso)
+    K = intrinsics(320, 240, fov_deg=60.0)
+    R, t = look_at(np.array([0.0, -9.0, 0.05]), np.array([0.0, 0.0, 0.0]))
+    rgb, cov = gt.render(K, R, t, 320, 240)
+    on = cov >= 1.0
+    assert on.sum() > 500
+    assert np.abs(rgb[on] - np.array(bgr[::-1], np.float32) / 255.0).max() < 1.0 / 255.0

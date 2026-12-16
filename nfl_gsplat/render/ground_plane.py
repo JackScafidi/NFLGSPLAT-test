@@ -284,13 +284,13 @@ class GroundTexture:
         np.clip(lod, 0.0, self.n_levels - 1, out=lod)
         l0 = lod.astype(np.int8)                 # floor: lod >= 0
         frac = (lod - l0).astype(f32)
-        n_taps = n_taps.astype(np.int8)
+        n_taps = n_taps.astype(np.int32)         # int8 wrapped at 128 taps (max_aniso is a free parameter)
         del lod, minor
 
         # Pixels ordered by (two levels or one, tap count): the pixels that take tap i of a block are then a
         # contiguous tail of it, so every tap's samples and sums below are slices, not gathers.
         two = frac > 0
-        order = np.argsort(two.astype(np.int16) * 64 + n_taps, kind="stable")
+        order = np.argsort(two.astype(np.int64) * (self.max_aniso + 1) + n_taps, kind="stable")   # 64 collided past 63 taps
         n_taps, l0, frac, two = n_taps[order], l0[order], frac[order], two[order]
         s, tt = s[order], tt[order]
         step_x, step_y = (major * vx)[order], (major * vy)[order]   # one pixel along the major axis, texels
