@@ -129,7 +129,7 @@ def test_08t_tail_id_skips_a_vacated_endzone_id(tmp_path, monkeypatch):
     mod = _script("cuts_fresh", "08t_cut_track_switches.py")
     _stub_geometry(mod, monkeypatch)
     monkeypatch.setattr(mod, "plan_cuts", lambda S, E: [(8, 24, "switch", "stub")])
-    monkeypatch.setattr(sys, "argv", ["08t", "--play-dir", str(P), "--apply", "--max-frame", "1000"])
+    monkeypatch.setattr(sys, "argv", ["08t", "--play-dir", str(P), "--apply", "--max-frame", "1000", "--teams", "KC,BAL", "--saturated", "KC"])
     mod.main()
     out = pd.read_parquet(P / "tracks.parquet")
     assert set(out.loc[(out["track_id"] == 8) & (out["frame"] > 24), "global_player_id"]) == {10}
@@ -141,7 +141,7 @@ def test_08u_intruder_id_skips_a_vacated_endzone_id(tmp_path, monkeypatch):
     mod = _script("unpair_fresh", "08u_unpair_bad_runs.py")
     _stub_geometry(mod, monkeypatch)
     monkeypatch.setattr(mod, "plan_unpairings", lambda S, E: [(8, "sideline", 10, 20, "stub")])
-    monkeypatch.setattr(sys, "argv", ["08u", "--play-dir", str(P), "--apply"])
+    monkeypatch.setattr(sys, "argv", ["08u", "--play-dir", str(P), "--apply", "--teams", "KC,BAL", "--saturated", "KC"])
     mod.main()
     out = pd.read_parquet(P / "tracks.parquet")
     moved = out[(out["track_id"] == 8) & out["frame"].between(10, 20)]

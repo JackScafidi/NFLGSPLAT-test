@@ -90,7 +90,7 @@ DIAG="$NFLG_DIAG_DIR"; mkdir -p "$DIAG"
 
 P="$1"; SIDE="$2"; END="$3"; LOS="$4"; shift 4
 PLAY="$(basename "$P")"
-RED="${RED:-KC}"; WHITE="${WHITE:-BAL}"          # the saturated and the white kit (08f, render.uniform)
+RED="${RED:-KC}"; WHITE="${WHITE:-BAL}"          # the saturated and the white kit (08f, 08t, 08u, render.uniform)
 OFFENCE="${OFFENCE:-$RED}"                       # the team with the ball: its formation gives the roles (08n)
 SEED_FROM="${SEED_FROM:-}"                       # a solved play-dir of the same game: its sideline mount seeds 08
 GRID_PX="${GRID_PX:-}"                           # widen 08's grid judge for ONE play (px); printed with the verdict
@@ -351,13 +351,13 @@ if ! done_ switches; then
   # snapshot first: 08v carries posed frames across every relabel below by joining this table to the
   # result on (cam, frame, track_id), so the caches stop rendering fragments default-posed
   cp "$P/tracks.parquet" "$P/tracks.parquet.preswitches"
-  "$PYN" scripts/08u_unpair_bad_runs.py --play-dir "$P" --apply 2>&1 \
+  "$PYN" scripts/08u_unpair_bad_runs.py --play-dir "$P" --teams "$RED,$WHITE" --saturated "$RED" --apply 2>&1 \
      | grep -v "Warning\|warn" | grep -E "intervals|rows moved|identit|Error|Traceback" || fail switches
   # 08t reports ONE cut per id (the earliest), and the fragments it creates carry switches of their
   # own: play 1 needed four passes to a fixpoint (25 + 8 + 4 + 0 cuts, six of them inside the live
   # play on first-pass fragments). Loop until a pass cuts nothing.
   for pass in 1 2 3 4 5 6 7 8; do
-    out="$("$PYN" scripts/08t_cut_track_switches.py --play-dir "$P" --max-frame "${CUT_TO_FRAME:-999999}" --apply 2>&1 \
+    out="$("$PYN" scripts/08t_cut_track_switches.py --play-dir "$P" --teams "$RED,$WHITE" --saturated "$RED" --max-frame "${CUT_TO_FRAME:-999999}" --apply 2>&1 \
        | grep -v "Warning\|warn" | grep -E "cuts|rows moved|Error|Traceback")" || fail switches
     log "08t pass $pass: $(echo "$out" | tr '\n' ' ')"
     case "$out" in *Error*|*Traceback*) fail switches;; *" 0 cuts"*) break;; esac

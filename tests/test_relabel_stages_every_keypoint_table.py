@@ -141,7 +141,7 @@ def test_08t_cuts_the_ft2_table_at_the_same_frame(tmp_path, monkeypatch, geometr
     rows = [("sideline", f, 7) for f in range(10)] + [("endzone", f, 98) for f in range(10)]
     _play(tmp_path, rows)
     (tmp_path / "cameras.npz").write_bytes(b"")
-    _run(monkeypatch, mod, "--play-dir", str(tmp_path), "--apply", "--max-frame", "470")
+    _run(monkeypatch, mod, "--play-dir", str(tmp_path), "--apply", "--max-frame", "470", "--teams", "KC,BAL", "--saturated", "KC")
     ids = _agree(tmp_path)
     assert {v for (cam, f, _j, _o), v in ids.items() if cam == "sideline" and f > 4} == {99}
     assert {v for (cam, f, _j, _o), v in ids.items() if cam == "sideline" and f <= 4} == {7}
@@ -155,7 +155,7 @@ def test_08u_unpairs_the_interval_in_the_ft2_table_too(tmp_path, monkeypatch, ge
     rows = [("sideline", f, 7) for f in range(10)] + [("endzone", f, 98) for f in range(10)]
     _play(tmp_path, rows)
     (tmp_path / "cameras.npz").write_bytes(b"")
-    _run(monkeypatch, mod, "--play-dir", str(tmp_path), "--apply")
+    _run(monkeypatch, mod, "--play-dir", str(tmp_path), "--apply", "--teams", "KC,BAL", "--saturated", "KC")
     ids = _agree(tmp_path)
     assert {v for (cam, f, _j, _o), v in ids.items() if cam == "sideline" and 3 <= f <= 6} == {99}
     assert {v for (cam, f, _j, _o), v in ids.items() if cam == "sideline" and not 3 <= f <= 6} == {7}
