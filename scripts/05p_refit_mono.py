@@ -42,7 +42,7 @@ from nfl_gsplat.pose.keypoint_filter import GATE_PX, fix_lr_flips, reject_outlie
 from nfl_gsplat.pose.fit_mono2d import (Mono2DConfig, blend_params, body_frame_speeds, fit_sequence_2d,
                                         merge_into_refit, rigid_start_2d, tilt_rad)
 from nfl_gsplat.pose.forward_kinematics import fk_forward, load_smplx_skeleton
-from nfl_gsplat.pose.fuse_smplx import SMPLXFitConfig, _pack_params
+from nfl_gsplat.pose.fuse_smplx import SMPLXFitConfig, _pack_params, summarize_skipped
 from nfl_gsplat.render.play_timeline import ankle_ground, ground_positions
 from nfl_gsplat import settings
 
@@ -99,7 +99,8 @@ def heading_diff_deg(go_a, go_b):
 
 
 def _fit_job(job):
-    """One player: (pid, frames, params, valid, reproj, before_reproj, speeds_before, speeds_after)."""
+    """One player: (pid, frames, params, valid, reproj, before_reproj, speeds_before, speeds_after, validation,
+    skipped [(frame, reason)])."""
     cfg = Mono2DConfig(**job["cfg"])
     base = SMPLXFitConfig()
     rest, _ = load_smplx_skeleton(job["body_models"], betas=job["betas"])
@@ -118,10 +119,12 @@ def _fit_job(job):
             starts[i] = p0
         except ValueError:
             pass
+    skipped = []
     params, valid, rep = fit_sequence_2d(job["uv"], job["conf"], job["cams"], job["ground"], rest, forward,
                                          cfg=cfg, base_cfg=base, init_body_pose_seq=init_bp,
                                          init_orient_seq=init_go, frames=frames, max_gap=job["max_gap"],
-                                         prev_seq=job.get("prev_seq"), cfg_overrides=job.get("cfg_overrides"))
+                                         prev_seq=job.get("prev_seq"), cfg_overrides=job.get("cfg_overrides"),
+                                         skipped=skipped)
     valid &= np.nan_to_num(rep, nan=np.inf) <= job["reproj_px_max"]
     # cross-fade into a bordering two-view block: w = 1 at the block's edge, 0 a max-gap away
     blend = job.get("blend_seq")
@@ -157,18 +160,21 @@ def _fit_job(job):
                 row[3] = np.linalg.norm((J0 - J0[0]) - (Jt - Jt[0]), axis=1).mean()
             rows.append(row)
         val = np.array(rows) if rows else np.zeros((0, 7))
-    return (job["pid"], frames, params, valid, rep, before, sp_before, sp_after, val)
+    return (job["pid"], frames, params, valid, rep, before, sp_before, sp_after, val,
+            [(int(frames[i]), reason) for i, reason in skipped])
 
 
 def _two_view_job(job):
-    """One two-camera player: (pid, frames, params, valid, reproj, reproj per view)."""
+    """One two-camera player: (pid, frames, params, valid, reproj, reproj per view, skipped [(frame, reason)])."""
     cfg = Mono2DConfig(**job["cfg"])
     base = SMPLXFitConfig()
     rest, _ = load_smplx_skeleton(job["body_models"], betas=job["betas"])
     forward = fk_forward(rest)
+    skipped = []
     params, valid, rep = fit_sequence_2d(job["uv"], job["conf"], job["cams"], job["ground"], rest, forward,
                                          cfg=cfg, base_cfg=base, init_body_pose_seq=job["init_bp"],
-                                         init_orient_seq=job["init_go"], frames=job["frames"], max_gap=job["max_gap"])
+                                         init_orient_seq=job["init_go"], frames=job["frames"], max_gap=job["max_gap"],
+                                         skipped=skipped)
     # The gate WAS the first view's reprojection alone, because a weak second view's residuals
     # are large by design (endzone 17 px at weight 0.3) and rejected half the frames. At endzone
     # weight 1.0 that reasoning inverts and the gate throws away the frames it should keep:
@@ -201,7 +207,8 @@ def _two_view_job(job):
     else:
         gate_rms = rms_by_view[:, 0]
     valid &= np.nan_to_num(gate_rms, nan=np.inf) <= job["reproj_px_max"]
-    return (job["pid"], job["frames"], params, valid, rep, per_view)
+    return (job["pid"], job["frames"], params, valid, rep, per_view,
+            [(int(job["frames"][i]), reason) for i, reason in skipped])
 
 
 def best_box_rows(g):
@@ -405,13 +412,15 @@ def two_view_pass(args, P, tracks, df, ground, blob):
     fits, betas_of = {}, {j["pid"]: j["betas"] for j in jobs}
     ra, rb = [], []
     n_ok = 0
-    for pid, frames, params, valid, rep, per_view in sorted(results, key=lambda r: r[0]):
+    fit_skipped = []
+    for pid, frames, params, valid, rep, per_view, skipped in sorted(results, key=lambda r: r[0]):
         fits[pid] = (frames, params, valid)
+        fit_skipped.extend(skipped)
         ra.extend(per_view[0])
         rb.extend(per_view[1])
         n_ok += int(valid.sum())
     print(f"two-view: fitted {n_ok}/{n_frames} frames on {len(fits)} players; reprojection median {args.cam} "
-          f"{np.median(ra):.1f} px, {other} {np.median(rb):.1f} px")
+          f"{np.median(ra):.1f} px, {other} {np.median(rb):.1f} px; the fit itself {summarize_skipped(fit_skipped)}")
     # these records replace 05f's for the same players (the fused cache loses those players entirely,
     # so the one-view pass treats their remaining frames as one-view)
     frames = {int(f): {int(p): r for p, r in recs.items() if int(p) not in fits} for f, recs in blob["frames"].items()}
@@ -827,7 +836,9 @@ def main() -> None:
     fits, betas_of = {}, {j["pid"]: j["betas"] for j in jobs}
     all_before, all_after, sp_b, sp_a, vals = [], [], [], [], []
     nan = float("nan")
-    for pid, frames, params, valid, rep, before, spb, spa, val in sorted(results, key=lambda r: r[0]):
+    fit_skipped = []
+    for pid, frames, params, valid, rep, before, spb, spa, val, skipped in sorted(results, key=lambda r: r[0]):
+        fit_skipped.extend(skipped)
         if val is not None:
             vals.append(val)
         fits[pid] = (frames, params, valid)
@@ -838,12 +849,13 @@ def main() -> None:
         after_px = np.nanmedian(rep[valid]) if valid.any() else nan
         print(f"  id {pid:3d}: {int(valid.sum()):3d}/{len(frames):3d} frames, reproj {np.nanmedian(before):5.1f} -> "
               f"{after_px:5.1f} px, body-frame speed p50 {np.median(spb) if len(spb) else nan:.2f} -> "
-              f"{np.median(spa) if len(spa) else nan:.2f} m/s")
+              f"{np.median(spa) if len(spa) else nan:.2f} m/s, fit {summarize_skipped(skipped)}")
     n_ok = sum(int(v.sum()) for _, _, v in fits.values())
     print(f"fitted {n_ok}/{n_frames} frames on {len(fits)} players; reprojection median "
           f"{np.nanmedian(all_before):.1f} -> {np.nanmedian(all_after):.1f} px; body-frame joint speed p50 "
           f"{np.median(sp_b):.2f} -> {np.median(sp_a):.2f} m/s (p90 {np.percentile(sp_b, 90):.2f} -> "
-          f"{np.percentile(sp_a, 90):.2f}); {time.time() - t0:.0f} s")
+          f"{np.percentile(sp_a, 90):.2f}); {time.time() - t0:.0f} s; the per-frame fit "
+          f"{summarize_skipped(fit_skipped)} (before the reprojection gate)")
     if args.validate:
         v = np.concatenate(vals) if vals else np.zeros((0, 7))
         print(f"VALIDATE against the fused refit on {len(v)} frames: pelvis-aligned joint error p50 "
