@@ -90,7 +90,10 @@ def main() -> None:
     ap.add_argument("--out", type=Path, default=None, help="default <play-dir>/poses_tri.json")
     ap.add_argument("--min-conf", type=float, default=0.3)
     ap.add_argument("--reproj-px-max", type=float, default=20.0)
-    ap.add_argument("--offset", type=int, default=None, help="endzone frame offset; default: solved")
+    ap.add_argument("--offset", type=int, default=None,
+                    help="endzone frame offset; default: <play-dir>/clip_offset.json (05o), which must exist")
+    ap.add_argument("--search-offset", action="store_true",
+                    help="search the offset by reprojection instead (blind around the snap; diagnostics only)")
     args = ap.parse_args()
 
     P = args.play_dir
@@ -112,9 +115,10 @@ def main() -> None:
     # clip_offset.json (the players who MOVE) wins over the search below, whose
     # ruler -- every player's reprojection -- is blind around the snap, where
     # players stand still and meet at any offset (play 1: +3 assumed, -15 measured).
-    if args.offset is None and (P / "clip_offset.json").exists():
-        import json
-        args.offset = int(json.loads((P / "clip_offset.json").read_text())["offset"])
+    if args.offset is None and not args.search_offset:
+        from nfl_gsplat.pose.clip_offset import load_clip_offset
+
+        args.offset = load_clip_offset(P)
         print(f"endzone offset {args.offset:+d} from clip_offset.json (05o)")
     if args.offset is None:
         scores = {}

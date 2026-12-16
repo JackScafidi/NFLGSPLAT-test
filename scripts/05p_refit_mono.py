@@ -314,9 +314,9 @@ def two_view_pass(args, P, tracks, df, ground, blob):
         return blob
     other = [c for c in cams_present if c != args.cam][0]
     tr_a, tr_b = tracks[args.cam], tracks[other]
-    offset = 0
-    if (P / "poses_tri.json").exists():
-        offset = int(pickle.load(open(P / "poses_tri.json", "rb")).get("offset", 0))
+    from nfl_gsplat.pose.clip_offset import load_clip_offset
+
+    offset = load_clip_offset(P)
     side = pickle.load(open(args.poses or P / "poses_sideline.json", "rb"))
     recs_of: dict = {}
     for f, recs in side["frames"].items():

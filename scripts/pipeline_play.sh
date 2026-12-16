@@ -261,7 +261,7 @@ if ! done_ repair; then
   # The identity stage paired the camera tracks at lag 0 (the offset was unknown); with it
   # known the pairing is redone and the per-id caches (keypoints, poses) follow their boxes
   # to the new ids -- no GPU stage reruns. 08m must run under numpy 1 (the caches are pickles).
-  LAG="$("$PYN" -c "import json,sys; print(json.load(open(sys.argv[1]))['offset'])" "$P/clip_offset.json")"
+  LAG="$("$PYN" -c "import sys; from nfl_gsplat.pose.clip_offset import load_clip_offset; print(load_clip_offset(sys.argv[1]))" "$P")" || fail repair
   log "re-pair the camera tracks at lag $LAG (08i), carry the caches (08m), name the ids (08c --from-cache)"
   "$PYN" scripts/08i_pair_by_appearance.py --play-dir "$P" --tracks "$P/tracks_identity_unpaired.parquet" --lag "$LAG" 2>&1 | grep -v "Warning\|warn" | tail -2 || fail repair
   "$PYS" scripts/08m_relabel_caches.py --play-dir "$P" --old "$P/tracks.parquet" --new "$P/tracks_identity.parquet" 2>&1 | grep -v "Warning\|warn" || fail repair

@@ -58,7 +58,7 @@ def main() -> None:
     ap.add_argument("--body-models", type=Path, default=settings.get().body_models)
     ap.add_argument("--min-conf", type=float, default=0.5)
     ap.add_argument("--offset", type=int, default=None,
-                    help="endzone frame offset (default: from poses_tri.json)")
+                    help="endzone frame offset (default: clip_offset.json, 05o)")
     args = ap.parse_args()
 
     P = args.play_dir
@@ -67,9 +67,10 @@ def main() -> None:
     kdf = pd.read_parquet(args.keypoints or P / "keypoints_2d.parquet")
     views = k05n.per_player_views(kdf, min_conf=args.min_conf)
     offset = args.offset
-    if offset is None and (P / "poses_tri.json").exists():
-        offset = int(pickle.load(open(P / "poses_tri.json", "rb")).get("offset", 0))
-    offset = offset or 0
+    if offset is None:
+        from nfl_gsplat.pose.clip_offset import load_clip_offset
+
+        offset = load_clip_offset(P)
     print(f"keypoints for {len(views)} ids, min conf {args.min_conf}, endzone offset {offset:+d}")
 
     for path in args.refits:

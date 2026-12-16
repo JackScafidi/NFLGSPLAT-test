@@ -127,7 +127,7 @@ def main() -> None:
     t0 = time.time()
     tracks = load_camera_track(P / "cameras.npz")
     tr = tracks["endzone"]
-    off = clip_offset(P) or 0                                   # clip frame = sideline frame + off
+    off = clip_offset(P)                                        # clip frame = sideline frame + off
     df = pd.read_parquet(P / "tracks.parquet")
     df = df[df["track_id"] >= 0]
     e = df[df["cam"] == "endzone"]
