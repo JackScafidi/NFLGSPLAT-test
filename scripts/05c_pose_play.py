@@ -14,6 +14,7 @@ Runs in the SMPL-X env (.venv-smplx).
 from __future__ import annotations
 
 import argparse
+import os
 import pickle
 import sys
 import time
@@ -187,9 +188,11 @@ def main() -> None:
             # Checkpoint as we go: this run is long, and losing an hour of GPU
             # time to an interruption is avoidable.
             args.out.parent.mkdir(parents=True, exist_ok=True)
-            with open(args.out, "wb") as fh:
+            tmp = args.out.with_name(args.out.name + ".tmp")     # an interrupted write keeps the last checkpoint
+            with open(tmp, "wb") as fh:
                 pickle.dump({"cam": args.cam, "stride": args.stride,
                              "frames": cache}, fh)
+            os.replace(tmp, args.out)
     _flush()
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
