@@ -41,13 +41,14 @@ class CameraTrack:
             i = int(frame)
         return 0 <= i < self.num_frames
 
-    def at(self, frame: int, *, strict: bool = False) -> tuple[CameraIntrinsics, CameraPose]:
+    def at(self, frame: int, *, strict: bool = True) -> tuple[CameraIntrinsics, CameraPose]:
         """The camera at ``frame``.
 
-        ``strict=True`` raises CalibrationError for a frame outside the track (or not a whole
-        number) instead of returning the edge frame's camera: the endzone clip runs ~15 frames off
-        the sideline's, so a lookup one offset off still gets a plausible, wrong camera when
-        clamped. ``strict=False`` keeps the old clamp; :meth:`at_clamped` says so by name."""
+        Raises CalibrationError for a frame outside the track (or not a whole number) instead of
+        returning the edge frame's camera: the endzone clip runs ~15 frames off the sideline's, so
+        a lookup one offset off still gets a plausible, wrong camera when clamped. Callers skip such
+        frames with :meth:`in_range`. ``strict=False`` is the old clamp; :meth:`at_clamped` says so
+        by name and is what a caller that really wants the edge camera should use."""
         if strict:
             if not self.in_range(frame):
                 raise CalibrationError(

@@ -28,9 +28,13 @@ def test_camera_track_at_returns_frame_slice():
     assert (intr.width, intr.height) == (1920, 1080)
 
 
-def test_camera_track_at_clamps_out_of_range():
+def test_camera_track_at_refuses_out_of_range_by_default():
+    from nfl_gsplat.errors import CalibrationError
+
     tr = _track(T=5)
-    assert tr.at(99)[1].t[2] == 24.0
+    with pytest.raises(CalibrationError, match="outside the track"):
+        tr.at(99)
+    assert tr.at(99, strict=False)[1].t[2] == 24.0           # the old clamp, by asking for it
 
 
 def test_write_load_roundtrip(tmp_path):
@@ -72,4 +76,19 @@ def test_strict_lookup_returns_the_frame_inside_the_track():
 def test_at_clamped_is_the_old_clamp(frame, expect):
     tr = _track(T=5)
     assert tr.at_clamped(frame)[0].fx == 2600.0 + expect
-    assert tr.at(frame)[0].fx == 2600.0 + expect             # non-strict default is unchanged (C04)
+    assert tr.at(frame, strict=False)[0].fx == 2600.0 + expect
+
+
+def test_build_transforms_drops_frames_past_the_track(tmp_path):
+    """An extracted image past the end of the solved track used to train on the last frame's pose."""
+    from nfl_gsplat.field.build_transforms import build_transforms_json
+
+    tr = _track(T=5)
+    tr.conf[:] = 1.0
+    frames = {"sideline": [(f, tmp_path / f"s_{f:04d}.png") for f in (0, 4, 5, 9)]}
+    import json
+
+    out = build_transforms_json({"sideline": tr}, frames, tmp_path / "transforms.json", root_dir=tmp_path,
+                                seed_ply_name=None)
+    files = [fr["file_path"] for fr in json.loads(out.read_text())["frames"]]
+    assert files == ["s_0000.png", "s_0004.png"]

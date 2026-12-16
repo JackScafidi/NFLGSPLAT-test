@@ -170,7 +170,7 @@ def main() -> None:
         for fs in frames_s:
             fc = fs + off
             rows = by_clip.get(fc)
-            if rows is None or len(rows) != 17 or fc >= len(tr.conf) or tr.conf[fc] <= 0 or pid not in ground.get(fc, {}):
+            if rows is None or len(rows) != 17 or not tr.in_range(fc) or tr.conf[fc] <= 0 or pid not in ground.get(fc, {}):
                 continue
             rows = rows.sort_values("joint")
             u, c = coco_to_body(rows[["x", "y"]].to_numpy(float), rows["conf"].to_numpy(float), min_conf=args.min_conf)
