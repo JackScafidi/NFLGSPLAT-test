@@ -263,3 +263,13 @@ def test_analytic_jacobian_matches_finite_differences(centre):
     Pn = numeric_jacobian(path.prior_residuals, x)
     assert np.allclose(Pa, Pn, atol=1e-4 * np.abs(Pn).max())
     assert Pa.shape == (path.prior_rows(), path.n)
+
+
+def test_the_held_out_ruler_prefers_the_smoother_on_noise_and_refuses_a_prior_too_stiff(tr_true, tr_noisy):
+    from nfl_gsplat.calibration.ptz_path import holdout_score
+
+    hs = holdout_score(tr_noisy)
+    assert hs.n_frames > 100 and hs.smoother_wins
+    clean = noisy(tr_true, rot_deg=0.0, focal=0.0)
+    stiff = holdout_score(clean, PathConfig(rot_acc_deg=1e-5, zoom_acc=1e-7, sigma_px=1.0))
+    assert not stiff.smoother_wins and stiff.baseline_px < 0.1
