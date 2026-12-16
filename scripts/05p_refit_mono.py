@@ -43,7 +43,7 @@ from nfl_gsplat.pose.fit_mono2d import (Mono2DConfig, blend_params, body_frame_s
                                         merge_into_refit, rigid_start_2d, tilt_rad)
 from nfl_gsplat.pose.forward_kinematics import fk_forward, load_smplx_skeleton
 from nfl_gsplat.pose.fuse_smplx import SMPLXFitConfig, _pack_params
-from nfl_gsplat.render.play_timeline import ankle_ground, ground_positions
+from nfl_gsplat.render.play_timeline import ankle_ground, clip_offset, ground_positions
 from nfl_gsplat import settings
 
 FPS = 59.94
@@ -307,7 +307,7 @@ def two_view_pass(args, P, tracks, df, ground, blob):
         return blob
     other = [c for c in cams_present if c != args.cam][0]
     tr_a, tr_b = tracks[args.cam], tracks[other]
-    offset = 0
+    offset = clip_offset(P)                              # without 05n's cache, the measured offset
     if (P / "poses_tri.json").exists():
         offset = int(pickle.load(open(P / "poses_tri.json", "rb")).get("offset", 0))
     side = pickle.load(open(args.poses or P / "poses_sideline.json", "rb"))
