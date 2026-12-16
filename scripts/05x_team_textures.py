@@ -180,7 +180,9 @@ def main(argv=None) -> None:
                 fm = film_masks(cache, cam, fc, boxed_frames=boxed[cam])
                 if not fm.masks:
                     continue
-                grey = tt.grey(readers[cam].get(fc))
+                frame_rgb = readers[cam].get(fc)
+                tt.check_mask_shape(fm, frame_rgb.shape, cam, fc)
+                grey = tt.grey(frame_rgb)
                 for pid, m in fm.masks.items():
                     x0, y0, x1, y1 = m.box
                     sharp_g[(cam, fc, pid)] = tt.sharpness(grey[max(y0, 0):y1, max(x0, 0):x1])
@@ -219,6 +221,7 @@ def main(argv=None) -> None:
                 raise SetupError(f"{cam}.mp4 frames are {img.shape[1]}x{img.shape[0]} but cameras.npz was solved "
                                  f"at {int(tr.width)}x{int(tr.height)}")
             fm = film_masks(cache, cam, fc, boxed_frames=boxed[cam])
+            tt.check_mask_shape(fm, img.shape, cam, fc)
             sharp = {pid: tt.blur_factor(sharp_g.get((cam, fc, pid), float("nan")),
                                          med_g.get((cam, team_of[pid]), float("nan")))
                      for pid in pool_ids}

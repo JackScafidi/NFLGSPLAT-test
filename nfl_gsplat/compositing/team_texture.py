@@ -228,6 +228,20 @@ def grey(rgb) -> np.ndarray:
     return x @ np.asarray(LUMA_709)
 
 
+def check_mask_shape(frame_masks, img_shape, cam: str, frame: int) -> None:
+    """Raise SetupError when a frame's person masks were made at another size than the video frame they are
+    applied to (a mask cache from a rescaled or different clip would otherwise mark the wrong pixels as the
+    player's). A frame with no masks carries no size and passes."""
+    from nfl_gsplat.errors import SetupError
+
+    if not frame_masks.masks:
+        return
+    got, want = tuple(int(v) for v in frame_masks.shape), (int(img_shape[0]), int(img_shape[1]))
+    if got != want:
+        raise SetupError(f"{cam} frame {frame}: the person masks are {got[1]}x{got[0]} but the video frame is "
+                         f"{want[1]}x{want[0]}; rebuild them with scripts/05w_person_masks.py from this clip")
+
+
 def blur_factor(g: float, median_g: float) -> float:
     """``min(1, g / median_g)``; 1 when either is unknown or the median is not positive."""
     if not (np.isfinite(g) and np.isfinite(median_g)) or median_g <= 0:

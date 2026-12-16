@@ -250,3 +250,12 @@ def test_team_textures_save_load_and_fail_loudly(tmp_path):
         tt.load_team_textures(tmp_path, n_vertices=len(V0) + 1)
     with pytest.raises(ValueError):
         tt.team_path(tmp_path, "../KC")
+
+
+def test_masks_of_another_size_than_the_frame_fail_loudly():
+    box = BoxMask(pid=1, x0=2, y0=2, mask=np.ones((4, 4), bool))
+    fm = FrameMasks(cam="sideline", frame=3, shape=(H, W), model="m", masks={1: box})
+    tt.check_mask_shape(fm, (H, W, 3), "sideline", 3)                       # same size: fine
+    with pytest.raises(SetupError, match="05w_person_masks"):
+        tt.check_mask_shape(fm, (H * 2, W * 2, 3), "sideline", 3)
+    tt.check_mask_shape(FrameMasks(cam="sideline", frame=3, shape=(0, 0), model="m"), (H, W, 3), "sideline", 3)
