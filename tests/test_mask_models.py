@@ -340,3 +340,23 @@ def test_frames_past_the_end_of_the_video_are_an_error(tmp_path):
     assert next(frames)[0] == 3
     with pytest.raises(SetupError, match="ends at frame 5"):
         next(frames)
+
+
+def test_the_script_segments_exactly_the_frames_a_silhouette_export_drew(tmp_path, monkeypatch):
+    from nfl_gsplat.eval.silhouette import SilhouetteExport
+
+    script = _script()
+    play = _play(tmp_path)
+    fake = FakeModel()
+    monkeypatch.setattr(mm, "make_model", lambda name, **kw: fake)
+    exp = SilhouetteExport(tmp_path / "sil")
+    for cf in (1, 3):
+        exp.write("sideline", cf, cf, {}, (48, 64))
+    exp.finish(teams={}, members={}, offsets={"sideline": 0})
+    assert script.main(["--play-dir", str(play), "--cams", "sideline", "--stride", "2",
+                        "--frames-from", str(tmp_path / "sil")]) == 0
+    assert fake.seen == [1, 3]                                  # the export's frames, not the stride grid
+    with pytest.raises(SetupError, match="no endzone frames"):
+        script.main(["--play-dir", str(play), "--cams", "endzone", "--frames-from", str(tmp_path / "sil")])
+    with pytest.raises(SetupError, match="--export-silhouettes"):
+        script.main(["--play-dir", str(play), "--frames-from", str(tmp_path / "nothing")])
