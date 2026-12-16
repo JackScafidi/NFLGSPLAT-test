@@ -209,6 +209,9 @@ def test_two_players_in_one_batch_match_their_separate_fits():
 def test_05z_player_frames_and_cache_round_trip(tmp_path):
     m = _load_05z()
     assert m.player_frames([10, 14, 20], 2, lambda f: f % 4 == 0) == [10, 12, 14, 16, 20]
+    assert m.default_keypoints(tmp_path) == tmp_path / "keypoints_2d.parquet"
+    (tmp_path / "keypoints_2d_ft2.parquet").write_bytes(b"")
+    assert m.default_keypoints(tmp_path) == tmp_path / "keypoints_2d_ft2.parquet"
     blob = {"cam": "fused", "world": True, "appearance_cam": "sideline", "stride": 2,
             "frames": {10: {3: {"betas": np.zeros(10, np.float32), "body_pose": np.zeros(63, np.float32),
                                 "global_orient": np.zeros(3, np.float32), "transl": np.zeros(3, np.float32)},

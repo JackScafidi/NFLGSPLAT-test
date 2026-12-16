@@ -54,6 +54,13 @@ def player_frames(rec_frames: list[int], stride: int, has_kp) -> list[int]:
     return sorted(fs)
 
 
+def default_keypoints(play_dir: Path) -> Path:
+    """The keypoint table the fits read: the per-play fine-tuned detector's (09h,
+    keypoints_2d_ft2.parquet) when it exists, else 05m's, as pipeline_play.sh chooses."""
+    ft2 = Path(play_dir) / "keypoints_2d_ft2.parquet"
+    return ft2 if ft2.is_file() else Path(play_dir) / "keypoints_2d.parquet"
+
+
 def build_blob(blob: dict, fitted: dict, meta: dict) -> dict:
     """The output cache: ``blob`` with each fitted player's records replaced (and new frames added) by
     ``fitted[pid] = (frames, betas, body_pose [T, 21, 3], global_orient [T, 3], transl [T, 3])``;
@@ -85,7 +92,9 @@ def main() -> None:
     ap.add_argument("--play-dir", required=True, type=Path)
     ap.add_argument("--refit", type=Path, default=None,
                     help="pose cache to start from; default <play-dir>/poses_refit.json")
-    ap.add_argument("--keypoints", type=Path, default=None, help="default <play-dir>/keypoints_2d.parquet")
+    ap.add_argument("--keypoints", type=Path, default=None,
+                    help="default keypoints_2d_ft2.parquet when it exists, else keypoints_2d.parquet "
+                         "(pipeline_play.sh's choice for the fits)")
     ap.add_argument("--contacts", type=Path, default=None, help="05w output; default <play-dir>/contacts.parquet")
     ap.add_argument("--no-contacts", action="store_true", help="fit without the contact terms")
     ap.add_argument("--feet", type=Path, default=None,
@@ -139,7 +148,9 @@ def main() -> None:
     if not blob.get("world"):
         raise SystemExit(f"{refit_path} is not a world-mode pose cache (05f/05p output): nothing to fit")
     tracks = load_camera_track(P / "cameras.npz")
-    kdf = pd.read_parquet(args.keypoints or P / "keypoints_2d.parquet")
+    kp_path = args.keypoints or default_keypoints(P)
+    print(f"keypoints: {kp_path.name}")
+    kdf = pd.read_parquet(kp_path)
     if not args.no_keypoint_filter:
         kdf, n_rej = reject_outliers(kdf)
         print(f"keypoint outliers rejected: {n_rej}")
