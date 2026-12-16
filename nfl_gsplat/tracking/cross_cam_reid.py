@@ -28,6 +28,7 @@ from nfl_gsplat.utils.geometry import (
     point_in_field_rect,
     project_to_plane_z0,
 )
+from nfl_gsplat.utils.io import atomic_parquet
 
 
 @dataclass(frozen=True)
@@ -194,7 +195,7 @@ def _main() -> None:  # pragma: no cover - thin CLI wiring, exercised on PACE
         tracks_by_cam = {cam: g for cam, g in df.groupby("cam")}
         ccfg = CrossCamConfig(field_buffer_m=float(cfg.tracking.field_buffer_m))
         out = reid_pipeline(tracks_by_cam, cameras, ccfg)
-        out.to_parquet(pdir.tracks, index=False)
+        atomic_parquet(out, pdir.tracks, index=False)
 
     app()
 

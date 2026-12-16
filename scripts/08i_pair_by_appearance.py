@@ -23,6 +23,7 @@ import pandas as pd
 from nfl_gsplat.calibration.cameras_io import load_camera_track
 from nfl_gsplat.tracking.pair_by_appearance import (GAP_NUMBER_M, GAP_POSITION_M, cam_tracks_from_frame,
                                                     global_ids_checked, pair_by_appearance)
+from nfl_gsplat.utils.io import atomic_parquet
 
 
 def ankles_for(play: Path, df: pd.DataFrame, kp_path: Path | None = None, kp_ids: Path | None = None):
@@ -148,7 +149,7 @@ def main() -> None:
         backup = dst.with_name(dst.stem + "_unpaired.parquet")
         Path(src).replace(backup)                 # this run's input, every run (an old keep misled a measurement)
         print(f"kept the input as {backup.name}")
-    out.to_parquet(dst, index=False)
+    atomic_parquet(out, dst, index=False)
     print(f"wrote {dst} ({len(out)} rows)")
 
 

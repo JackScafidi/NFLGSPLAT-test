@@ -23,6 +23,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from nfl_gsplat.utils.io import atomic_write_text
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -107,7 +108,7 @@ def main() -> int:
             rows_out.setdefault(str(pid), {})[str(int(f))] = [None if not np.isfinite(v) else round(float(v), 2) for v in rs]
             n_keyed += 1
     out = args.out or (P / "pose_support.json")
-    out.write_text(json.dumps({"window": [lo, hi], "rows": rows_out, "score": score_out}))
+    atomic_write_text(out, json.dumps({"window": [lo, hi], "rows": rows_out, "score": score_out}))
     print(f"pose support: {n_keyed} of {n_frames} body-frames on {lo}-{hi} with sideline keypoints -> {out}")
     return 0
 

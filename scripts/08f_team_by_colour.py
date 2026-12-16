@@ -35,6 +35,7 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from nfl_gsplat.identity.torso_colours import detection_colours  # noqa: E402
+from nfl_gsplat.utils.io import atomic_write_text
 
 MIN_CROPS = 10
 MIN_GAP = 15.0            # saturation units (0-255); below this the split is not trusted
@@ -92,7 +93,7 @@ def main() -> None:
     print(f"{len(out)} ids: split at saturation {threshold:.0f} (gap {gap:.0f}); "
           f"{n_red} {args.red}, {len(out) - n_red} {args.white}; "
           f"identity agrees on {agree}/{n_ident}")
-    (P / "team_by_colour.json").write_text(json.dumps(
+    atomic_write_text(P / "team_by_colour.json", json.dumps(
         {"red": args.red, "white": args.white, "threshold": threshold, "gap": gap,
          "teams": {str(k): v for k, v in out.items()}}, indent=1))
     print(f"wrote {P / 'team_by_colour.json'}")

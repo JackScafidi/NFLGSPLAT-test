@@ -42,6 +42,7 @@ from nfl_gsplat.calibration.cameras_io import load_camera_track  # noqa: E402
 from nfl_gsplat.tracking.relabel import backup_path  # noqa: E402
 from nfl_gsplat.errors import SetupError  # noqa: E402
 from nfl_gsplat.render.play_timeline import ankle_ground, clip_offset, ground_positions  # noqa: E402
+from nfl_gsplat.utils.io import atomic_parquet, atomic_pickle
 
 FPS: float = 59.94
 V_MAX: float = 12.0 / FPS       # 0.200 m/frame: no player exceeds this
@@ -203,13 +204,13 @@ def main() -> None:
     names = [backup_path(f, ".pre08t") for f in (tp, kp)]
     for f, b in zip((tp, kp), names):
         shutil.copy2(f, b)
-    raw.to_parquet(tp, index=False)
-    keys.to_parquet(kp, index=False)
+    atomic_parquet(raw, tp, index=False)
+    atomic_parquet(keys, kp, index=False)
     if ip.exists():
         names.append(backup_path(ip, ".pre08t"))
         shutil.copy2(ip, names[-1])
         blob["merged"] = merged
-        pickle.dump(blob, open(ip, "wb"))
+        atomic_pickle(blob, ip)
     print(f"wrote {tp}, {kp}, {ip} (backups {', '.join(b.name for b in names)}); {moved_total} track rows moved")
 
 

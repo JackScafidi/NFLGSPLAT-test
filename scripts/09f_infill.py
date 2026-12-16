@@ -25,6 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from nfl_gsplat.pose import infill as inf  # noqa: E402
 from nfl_gsplat.render import timeline as tlm  # noqa: E402
 from nfl_gsplat.render.play_timeline import clip_offset, keypoint_confidence  # noqa: E402
+from nfl_gsplat.utils.io import atomic_pickle
 
 
 def load_sequences(P: Path, *, lo: int | None, hi: int | None) -> list[inf.Sequence]:
@@ -116,8 +117,7 @@ def main() -> None:
     net = inf.train(inf.build_windows(seqs, inf.run_masks(seqs, seed=a.seed)), epochs=a.epochs, width=a.width, seed=a.seed)
     filled = inf.fill(seqs, net)
     n_rows = sum(int(inf.unsure_mask(s.conf).sum()) for s in seqs)
-    with open(P / "infill_poses.pkl", "wb") as fh:
-        pickle.dump({int(p): {int(f): np.asarray(v, np.float32) for f, v in recs.items()} for p, recs in filled.items()}, fh)
+    atomic_pickle({int(p): {int(f): np.asarray(v, np.float32) for f, v in recs.items()} for p, recs in filled.items()}, P / "infill_poses.pkl")
     torch.save(net.state_dict(), P / "infill_net.pt")
     print(f"wrote infill_poses.pkl ({n_rows} unsure rows filled over {sum(len(v) for v in filled.values())} keyframes) and infill_net.pt")
 

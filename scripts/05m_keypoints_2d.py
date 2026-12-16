@@ -24,6 +24,7 @@ import numpy as np
 import pandas as pd
 
 from nfl_gsplat.utils.logging import get_logger
+from nfl_gsplat.utils.io import atomic_parquet
 
 _LOG = get_logger(__name__)
 COCO_JOINTS = 17
@@ -134,7 +135,7 @@ def main() -> None:
         kept = old_df[~old_df["global_player_id"].isin(drop)]
         kdf = pd.concat([kept, kdf], ignore_index=True)
         print(f"appended: {len(old_df) - len(kept)} old rows of {len(drop)} ids replaced")
-    kdf.to_parquet(out, index=False)
+    atomic_parquet(kdf, out, index=False)
     print(f"keypoints: {len(kdf) // COCO_JOINTS} person-frames over {kdf.frame.nunique()} frames -> {out} "
           f"({time.time() - t0:.0f} s)")
 

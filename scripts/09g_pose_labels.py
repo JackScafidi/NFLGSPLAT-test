@@ -25,6 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from nfl_gsplat.calibration.cameras_io import load_camera_track  # noqa: E402
 from nfl_gsplat.pose import pseudo_labels as pl  # noqa: E402
 from nfl_gsplat.render.play_timeline import clip_offset  # noqa: E402
+from nfl_gsplat.utils.io import atomic_parquet
 
 BODY = "data/body_models"
 
@@ -153,7 +154,7 @@ def main() -> None:
           f"labelled keypoint in a camera left out: {n_fit_out}")
     ldf = pd.DataFrame(rows, columns=["cam", "clip_frame", "pid", "joint", "u", "v", "vis", "source"])
     out.mkdir(parents=True, exist_ok=True)
-    ldf.to_parquet(out / "labels.parquet", index=False)
+    atomic_parquet(ldf, out / "labels.parquet", index=False)
     total = sum(counts.values())
     print(f"labelled keypoint slots: {total}; " + ", ".join(f"{s} {n} ({100 * n / max(1, total):.1f} %)" for s, n in counts.items()))
     cross = ldf[ldf.source == "fit_cross"]

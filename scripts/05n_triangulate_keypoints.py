@@ -23,7 +23,6 @@ USAGE:
 from __future__ import annotations
 
 import argparse
-import pickle
 import sys
 import time
 from pathlib import Path
@@ -40,6 +39,7 @@ _LOG = get_logger(__name__)
 
 # COCO -> SMPL-X body order lives in pose.coco (shared with the one-view refit, 05p)
 from nfl_gsplat.pose.coco import coco_to_body  # noqa: E402
+from nfl_gsplat.utils.io import atomic_pickle  # noqa: E402
 
 OFFSETS = range(-10, 11)   # play 1 with the paint-refined endzone camera sat at the old range's edge (-3)
 
@@ -161,8 +161,7 @@ def main() -> None:
     out = args.out or P / "poses_tri.json"
     blob = {"fused": fused, "stats": stats, "cameras": (cam_a, cam_b), "offset": int(offset),
             "source": "05n keypoints triangulation"}
-    with open(out, "wb") as fh:
-        pickle.dump(blob, fh)
+    atomic_pickle(blob, out)
     med = float(np.median([s["reproj_px_median"] for s in stats.values()])) if stats else float("nan")
     # 8 of the 22 SMPL-X body joints (spine x3, collars x2, feet x2, and the
     # head only through the face) have no COCO keypoint, so the raw share

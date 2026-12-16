@@ -26,6 +26,7 @@ import urllib.request
 from pathlib import Path
 
 import pandas as pd
+from nfl_gsplat.utils.io import atomic_parquet
 
 RELEASE = "https://github.com/nflverse/nflverse-data/releases/download"
 
@@ -51,8 +52,8 @@ def main() -> None:
     if missing:
         raise SystemExit(f"nflverse weekly roster lacks {sorted(missing)}; "
                          "the release schema changed, look before adapting.")
-    weekly.to_parquet(out / "roster_weekly.parquet", index=False)
-    weekly.to_parquet(out / "rosters.parquet", index=False)
+    atomic_parquet(weekly, out / "roster_weekly.parquet", index=False)
+    atomic_parquet(weekly, out / "rosters.parquet", index=False)
     print(f"{len(weekly)} player-weeks, weeks {int(weekly.week.min())}-"
           f"{int(weekly.week.max())}, {weekly.team.nunique()} teams -> {out}")
 

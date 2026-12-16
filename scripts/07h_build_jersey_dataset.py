@@ -26,6 +26,7 @@ import numpy as np
 
 from nfl_gsplat.data.helmet_dataset import load_labels
 from nfl_gsplat import settings
+from nfl_gsplat.utils.io import atomic_npz
 
 # The band of the synthesised body box that holds the number, and the size the
 # crops are stored at. 64x64 is well above the ~20 px a distant jersey occupies,
@@ -194,7 +195,7 @@ def main() -> None:
     numbers = np.asarray(numbers, np.int16)
     splits = np.asarray(splits, np.int8)
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(args.out, crops=crops, numbers=numbers, splits=splits,
+    atomic_npz(args.out, compressed=True, crops=crops, numbers=numbers, splits=splits,
                         heights=np.asarray(heights, np.float32),
                         tracks=np.asarray(tracks))
     print(f"\n{len(crops)} crops -> {args.out}")

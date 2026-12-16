@@ -27,6 +27,7 @@ from nfl_gsplat.calibration.cameras_io import load_camera_track
 from nfl_gsplat.render.play_timeline import ankle_ground
 from nfl_gsplat.tracking.relabel import assert_numpy1_for_pickles, relabel_keypoints, relabel_pose_cache
 from nfl_gsplat.tracking.twins import MAX_ANKLE_GAP_M, MIN_ANKLE_FRAMES, MIN_IOU, apply_merge, merge_map, twin_pairs
+from nfl_gsplat.utils.io import atomic_parquet, atomic_pickle
 
 
 def main() -> None:
@@ -73,11 +74,11 @@ def main() -> None:
         src = P / name
         if src.exists() and not (P / backup).exists():
             shutil.copy(src, P / backup)
-    out.to_parquet(P / "tracks.parquet", index=False)
+    atomic_parquet(out, P / "tracks.parquet", index=False)
     if (P / "tracks_identity.parquet").exists():
-        out.to_parquet(P / "tracks_identity.parquet", index=False)
+        atomic_parquet(out, P / "tracks_identity.parquet", index=False)
     kout, kdrop = relabel_keypoints(kdf, mapping)
-    kout.to_parquet(P / "keypoints_2d.parquet", index=False)
+    atomic_parquet(kout, P / "keypoints_2d.parquet", index=False)
     print(f"keypoints: {len(kout)} rows written, {kdrop} dropped")
     for cam in ("sideline", "endzone"):
         path = P / f"poses_{cam}.json"
@@ -85,8 +86,7 @@ def main() -> None:
             continue
         blob = pickle.load(open(path, "rb"))
         pout, pdrop = relabel_pose_cache(blob, mapping, cam)
-        with open(path, "wb") as fh:
-            pickle.dump(pout, fh)
+        atomic_pickle(pout, path)
         print(f"poses_{cam}: {sum(len(r) for r in pout['frames'].values())} records written, {pdrop} dropped")
     print("ids changed: re-run 08c --from-cache, 08n, then the triangulation and the fits")
 

@@ -74,6 +74,7 @@ from nfl_gsplat.calibration.cameras_io import load_camera_track
 from nfl_gsplat.calibration.endzone_paint import _closest_points, _rays
 from nfl_gsplat.pose.keypoint_filter import reject_outliers
 from nfl_gsplat.render.play_timeline import ankle_ground, clip_offset, ground_positions
+from nfl_gsplat.utils.io import atomic_write_text
 
 ANKLE_JOINTS = (15, 16)
 ANKLE_CONF = 0.5
@@ -292,7 +293,7 @@ def main() -> None:
               + (f", apply by {apply_as}" if why is None else f"   [{why}]"))
     keep = [p for p in proposals if p["rejected"] is None]
     out = args.out or P / "pair_proposal.json"
-    out.write_text(json.dumps({"cam": args.cam, "other": other, "offset": int(offset),
+    atomic_write_text(out, json.dumps({"cam": args.cam, "other": other, "offset": int(offset),
                                "max_ground_gap_m": args.max_ground_gap, "max_ray_miss_m": args.max_ray_miss,
                                "unchanged_pairs": kept, "proposals": proposals}, indent=2))
     print(f"{len(keep)} of {len(proposals)} candidates survive the gate; wrote {out} (nothing merged)")

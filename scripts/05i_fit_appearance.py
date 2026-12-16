@@ -41,6 +41,7 @@ from nfl_gsplat.calibration.cameras_io import load_camera_track
 from nfl_gsplat.errors import SetupError
 from nfl_gsplat.utils.logging import get_logger
 from nfl_gsplat import settings
+from nfl_gsplat.utils.io import atomic_npz
 
 _LOG = get_logger(__name__)
 MIN_FRAMES = 8
@@ -281,7 +282,7 @@ def main() -> None:
         green1 = float(np.mean(np.clip(c1[:, 1] - c1[:, [0, 2]].max(1), 0, 1)))
         turf_like1 = float((np.linalg.norm(fitted - turf_ref[None], axis=1) < TURF_DIST).mean())
         mean_rgb = np.round(fitted[seen].mean(0), 2)
-        np.savez(args.out_dir / f"appearance_{pid}.npz", colour=fitted,
+        atomic_npz(args.out_dir / f"appearance_{pid}.npz", colour=fitted,
                  log_scale_mult=fit.log_scale_mult.cpu().numpy(),
                  opacity_logit=fit.opacity_logit.cpu().numpy(),
                  l1_median=l1_median, l1_fit=l1_fit)

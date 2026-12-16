@@ -24,6 +24,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from nfl_gsplat.pose import action_class as ac  # noqa: E402
+from nfl_gsplat.utils.io import atomic_write_text
 
 
 def hip_facing(J) -> float:
@@ -133,7 +134,7 @@ def main() -> None:
     for (p, f, h), pr in zip(keys, proba):
         out.setdefault(str(p), {})[str(f)] = [round(float(v), 4) for v in pr] + [round(float(h), 4)]
     dest = a.out or (P / "actions.json")
-    dest.write_text(json.dumps({"classes": [ac.CLASS_NAMES[c] for c in ac.CLASSES], "fields": "p per class, then the "
+    atomic_write_text(dest, json.dumps({"classes": [ac.CLASS_NAMES[c] for c in ac.CLASSES], "fields": "p per class, then the "
                                 "motion heading (rad)", "cv_accuracy": acc, "by_id": out}))
     print(f"wrote {dest}")
     one = ~two

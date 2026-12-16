@@ -45,6 +45,7 @@ from nfl_gsplat.tracking import link3d
 from nfl_gsplat.tracking.detect_track import TRACK_COLUMNS
 from nfl_gsplat.tracking.kits import KIT_MARGIN, KIT_PENALTY_M, KitError, kit_margins, labels_from_margins
 from nfl_gsplat import settings
+from nfl_gsplat.utils.io import atomic_parquet
 
 FIELD_HALF_X_M = 56.0
 FIELD_HALF_Y_M = 26.0
@@ -376,7 +377,7 @@ def main() -> None:
         both = per_id.dropna()
         n_dis = int((both["sideline"] != both["endzone"]).sum())
         print(f"kits per global id: {len(both)} ids in both cameras, {n_dis} disagree on the kit")
-    df.to_parquet(args.out / "tracks.parquet", index=False)
+    atomic_parquet(df, args.out / "tracks.parquet", index=False)
     per_frame = df.groupby(["frame", "cam"]).size()
     print(f"tracks.parquet: {len(df)} rows, {df['global_player_id'].nunique()} players, "
           f"median {per_frame.median():.0f} per frame per view")

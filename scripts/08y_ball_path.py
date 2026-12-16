@@ -23,6 +23,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+from nfl_gsplat.utils.io import atomic_write_text
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -230,7 +231,7 @@ def main():
     blob_out = {"fps": FPS, "snap": snap, "release": args.release, "catch": args.catch, "down": down, "passer": qb, "receiver": receiver,
                 "centre": centre, "frames": out}
     if not args.dry_run:
-        (P / "ball.json").write_text(json.dumps(blob_out))
+        atomic_write_text(P / "ball.json", json.dumps(blob_out))
         print(f"wrote {P / 'ball.json'} ({len(out)} frames)")
 
 

@@ -27,6 +27,7 @@ import numpy as np
 
 from nfl_gsplat.field.procedural_field import texture_extent
 from nfl_gsplat.utils.logging import get_logger
+from nfl_gsplat.utils.io import atomic_npz
 
 _LOG = get_logger(__name__)
 
@@ -198,7 +199,7 @@ def footage_texture(videos, tracks, *, res_m: float, stride: int = 4, extent=Non
 
 def save_texture(path: Path | str, texture, count, *, res_m: float) -> Path:
     path = Path(path)
-    np.savez_compressed(path, texture=np.asarray(texture, np.uint8), count=np.asarray(count, np.int32),
+    atomic_npz(path, compressed=True, texture=np.asarray(texture, np.uint8), count=np.asarray(count, np.int32),
                         res_m=np.array(float(res_m)))
     return path
 

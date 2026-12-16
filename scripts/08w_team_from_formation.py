@@ -37,6 +37,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from nfl_gsplat.calibration.cameras_io import load_camera_track  # noqa: E402
 from nfl_gsplat.errors import SetupError  # noqa: E402
 from nfl_gsplat.render.play_timeline import ground_positions  # noqa: E402
+from nfl_gsplat.utils.io import atomic_pickle
 
 PRE_FRAMES = 120
 
@@ -117,7 +118,7 @@ def main() -> None:
         for pid, *_ in cands:
             merged[pid] = dataclasses.replace(merged[pid], team=args.offence)
         blob["merged"] = merged
-        pickle.dump(blob, open(ip, "wb"))
+        atomic_pickle(blob, ip)
     print(f"wrote {ip} (backup .pre08w); {len(cands)} ids re-teamed")
 
 

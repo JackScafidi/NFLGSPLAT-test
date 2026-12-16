@@ -40,6 +40,7 @@ from nfl_gsplat.pose.fit_mono2d import merge_into_refit
 from nfl_gsplat.pose.keypoint_filter import reject_outliers
 from nfl_gsplat.render.play_timeline import ankle_ground, clip_offset, ground_positions
 from nfl_gsplat import settings
+from nfl_gsplat.utils.io import atomic_pickle
 
 _spec = importlib.util.spec_from_file_location("refit_mono_05p", Path(__file__).with_name("05p_refit_mono.py"))
 _p05 = importlib.util.module_from_spec(_spec)
@@ -240,8 +241,7 @@ def main() -> None:
             if ok and r is not None and int(pid) not in blob["frames"].get(int(f), {}):
                 r["no_place"] = True
     out = args.out or P / "poses_refit_ez.json"
-    with open(out, "wb") as fh:
-        pickle.dump(merged, fh)
+    atomic_pickle(merged, out)
     print(f"wrote {out}: {added} endzone one-view records added")
 
 

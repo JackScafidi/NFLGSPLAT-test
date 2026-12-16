@@ -16,6 +16,7 @@ from nfl_gsplat.calibration.identity_precompute import assign_identity_columns
 from nfl_gsplat.paths import PlayDir
 from nfl_gsplat.tracking.detect_track import TrackingConfig, detect_and_track
 from nfl_gsplat.tracking.jersey_ocr import JerseyOCRConfig, vote_jersey_numbers
+from nfl_gsplat.utils.io import atomic_parquet
 
 
 def _crop_provider(pd_):
@@ -54,7 +55,7 @@ def main():
     df = vote_jersey_numbers(df, {cam: pd_.video(cam) for cam in pd_.cameras},
                              ocr_cfg)                # fills jersey_number_ocr
     df = assign_identity_columns(df, _crop_provider(pd_), season=args.season)
-    df.to_parquet(pd_.tracks, index=False)
+    atomic_parquet(df, pd_.tracks, index=False)
     print(f"wrote {len(df)} rows with player_uid -> {pd_.tracks}")
 
 

@@ -15,6 +15,7 @@ from nfl_gsplat.play_data.schema import (
     PlayDataError,
     validate,
 )
+from nfl_gsplat.utils.io import atomic_parquet
 
 _DATA_TABLE_FILES: tuple[str, ...] = ("objects.parquet", "joints.parquet") + tuple(
     f"{name}.parquet" for name in OPTIONAL_TABLES
@@ -60,7 +61,7 @@ def write(data: PlayData, out_dir: Path, *, overwrite: bool = False) -> Path:
     ]
     for name, df in tables:
         if df is not None:
-            df.to_parquet(target / f"{name}.parquet", index=False)
+            atomic_parquet(df, target / f"{name}.parquet", index=False)
 
     return target
 

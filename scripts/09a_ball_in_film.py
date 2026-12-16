@@ -32,6 +32,7 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from nfl_gsplat.errors import SetupError  # noqa: E402
 from nfl_gsplat.tracking.ball_film import fit_flight, name_ends, nearest_box, track_at  # noqa: E402
+from nfl_gsplat.utils.io import atomic_write_text
 
 THRESH = 28          # grey-level difference a moving blob must exceed
 PAD = 12             # px a player box is grown by before a blob inside it is dropped
@@ -127,7 +128,7 @@ def main() -> None:
     film = {"release": ends["release"], "catch": ends["catch"], "passer": ends["passer"], "receiver": ends["receiver"],
             "others": ends.get("others", []), "frames": fl["frames"], "speed_px": round(fl["speed"], 2), "scanned": [f0, f1],
             "track": {str(f): [round(v, 1) for v in track_at(fl, f)] for f in range((ends["release"] or fl["frames"][0]), (ends["catch"] or fl["frames"][-1]) + 1)}}
-    (P / "ball_film.json").write_text(json.dumps(film))
+    atomic_write_text(P / "ball_film.json", json.dumps(film))
     print(f"wrote {P / 'ball_film.json'} (08y --from-film reads it)")
     bj = args.ball if args.ball is not None else P / "ball.json"
     if bj.exists():

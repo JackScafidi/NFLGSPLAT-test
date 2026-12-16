@@ -27,6 +27,7 @@ from nfl_gsplat.pose.fill_unseen import fill_track
 from nfl_gsplat.pose.fit_mono2d import NUM_BODY_JOINTS, unseen_joints
 from nfl_gsplat.render.play_timeline import clip_offset
 from nfl_gsplat.tracking.relabel import assert_numpy1_for_pickles
+from nfl_gsplat.utils.io import atomic_pickle
 
 
 def seen_by_frame(kdf, pid: int, frames, *, offset: int, min_conf: float):
@@ -109,8 +110,7 @@ def main() -> None:
     backup = refit_path.with_name(refit_path.stem + "_unfilled.json")
     if not backup.exists():
         shutil.copy(refit_path, backup)
-    with open(out_path, "wb") as fh:
-        pickle.dump(blob, fh)
+    atomic_pickle(blob, out_path)
     print(f"wrote {out_path} (the fit's own poses kept in {backup.name})")
 
 

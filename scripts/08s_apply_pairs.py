@@ -39,6 +39,7 @@ import shutil
 from pathlib import Path
 
 import pandas as pd
+from nfl_gsplat.utils.io import atomic_parquet
 
 
 class ApplyError(RuntimeError):
@@ -164,8 +165,8 @@ def main() -> None:
                   f"rows moved to the unused id {spare}, where they stay as an unpaired {other} track")
         moved_t += relabel(tdf, other, own, oid, lo=lo, hi=hi)
         moved_k += relabel(kdf, other, own, oid, lo=lo, hi=hi)
-    tdf.to_parquet(tracks_path, index=False)
-    kdf.to_parquet(kp_path, index=False)
+    atomic_parquet(tdf, tracks_path, index=False)
+    atomic_parquet(kdf, kp_path, index=False)
     print(f"moved {moved_t} track rows and {moved_k} keypoint rows onto {len(rows)} {cam} ids")
     for r in rows:
         own = int(r["own_id"])

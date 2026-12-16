@@ -24,6 +24,7 @@ from nfl_gsplat.calibration.cameras_io import load_camera_track
 from nfl_gsplat.errors import SetupError
 from nfl_gsplat.utils.logging import get_logger
 from nfl_gsplat import settings
+from nfl_gsplat.utils.io import atomic_pickle
 
 _LOG = get_logger(__name__)
 
@@ -154,9 +155,8 @@ def main() -> None:
 
     if args.out is not None:
         args.out.parent.mkdir(parents=True, exist_ok=True)
-        with open(args.out, "wb") as fh:
-            pickle.dump({"stats": results, "fused": fused_out,
-                         "cameras": (cam_a, cam_b)}, fh)
+        atomic_pickle({"stats": results, "fused": fused_out,
+                     "cameras": (cam_a, cam_b)}, args.out)
         _LOG.info("wrote %s", args.out)
 
 

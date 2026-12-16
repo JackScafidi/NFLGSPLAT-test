@@ -18,6 +18,7 @@ import pandas as pd
 
 from nfl_gsplat.calibration.cameras_io import load_camera_track
 from nfl_gsplat.pose.clip_offset import SPEED_MIN_MPS, ground_speeds, miss_by_offset, solve_offset
+from nfl_gsplat.utils.io import atomic_write_text
 
 
 def main() -> None:
@@ -42,7 +43,7 @@ def main() -> None:
     best = solve_offset(curve)
     print("miss by offset (m): " + ", ".join(f"{o:+d}: {curve[o][0]:.3f}" for o in sorted(curve) if np.isfinite(curve[o][0])))
     print(f"endzone clip offset {best:+d} frames ({best / fps:+.3f} s): miss {curve[best][0]:.3f} m over {curve[best][1]} pairs")
-    (P / "clip_offset.json").write_text(json.dumps({"offset": int(best), "fps": fps, "speed_min": args.speed_min,
+    atomic_write_text(P / "clip_offset.json", json.dumps({"offset": int(best), "fps": fps, "speed_min": args.speed_min,
                                                     "curve": {str(o): curve[o] for o in sorted(curve)}}, indent=1))
     print(f"wrote {P / 'clip_offset.json'}")
 
