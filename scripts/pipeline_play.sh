@@ -128,6 +128,13 @@ if [ "$FRESH" = 1 ]; then
         "$P/poses_refit.json" "$P/poses_refit_fused.json" "$P/identity_resolved.pkl" "$P/identity_unnamed.pkl" "$P/identity_fused.pkl" \
         "$P/tracks_identity.parquet" "$P/tracks_unsplit.parquet" "$P/cameras_relative.npz" "$P/field_offset.json" \
         "$P/clip_offset.json" "$P/keypoints_2d.parquet"
+  # 05k keeps any frame already on disk, so old frames would come out as the new render
+  rm -f "$P"/render_hifi/*.png
+  # fine-tuned keypoints carry the old track ids, and no stage here remakes them: set aside, not deleted
+  if [ -f "$P/keypoints_2d_ft2.parquet" ]; then
+    mv -f "$P/keypoints_2d_ft2.parquet" "$P/keypoints_2d_ft2.parquet.prefresh"
+    log "keypoints_2d_ft2.parquet moved to .prefresh: it is keyed by the old ids"
+  fi
 fi
 
 if [ "$FROM_PAINT" = 1 ] && ! done_ paint; then
