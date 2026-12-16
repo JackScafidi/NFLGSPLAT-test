@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import pickle
+import shutil
 import sys
 import time
 from pathlib import Path
@@ -25,6 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from nfl_gsplat.calibration.cameras_io import load_camera_track
 from nfl_gsplat.errors import SetupError
+from nfl_gsplat.pose.pose_checkpoint import PoseCheckpoint, frame_key, frame_keys_of
 from nfl_gsplat.utils.logging import get_logger
 
 _LOG = get_logger(__name__)
@@ -88,64 +90,73 @@ def main() -> None:
                if args.match_frames is not None
                else f" and stride is {args.stride}."))
 
-    df = pd.read_parquet(play / "tracks.parquet")
-    df = df[(df["cam"] == args.cam) & (df["track_id"] >= 0)
-            & (df["frame"].isin(wanted))]
-    if args.ids:
-        df = df[df["track_id"].isin([int(v) for v in args.ids])]
+    tracks = pd.read_parquet(play / "tracks.parquet")
+    cam_rows = tracks[(tracks["cam"] == args.cam) & (tracks["track_id"] >= 0)]
+    # What each frame is posed FROM, today. A cached frame whose rows have since
+    # changed (link or identity rewrote tracks.parquet) is posed again rather
+    # than kept under ids that now name other players.
+    current_keys = frame_keys_of(cam_rows)
+    df = cam_rows[cam_rows["frame"].isin(wanted)]
+    ids_ = set(int(v) for v in args.ids) if args.ids else None
+    if ids_:
+        df = df[df["track_id"].isin(ids_)]
         wanted = wanted & set(int(f) for f in df["frame"].unique())
+        # The frame's key once these ids are posed, and what it must have been for
+        # the rest of the frame to still be current: the same rows without them.
+        rest_keys = frame_keys_of(cam_rows[cam_rows["frame"].isin(wanted)
+                                           & ~cam_rows["track_id"].isin(ids_)])
 
     cfg = SMPLestXConfig()
-    cache: dict[int, dict[int, dict]] = {}
     # RESUME. This run checkpoints every batch precisely because it is long, but
     # writing a checkpoint nobody reads is half a feature: an interruption still
-    # cost the whole run. Frames already in the file are skipped, so a restart
-    # picks up where it stopped.
-    if args.resume and args.out.exists():
-        try:
-            prior = pickle.load(open(args.out, "rb"))
-        except Exception as exc:  # noqa: BLE001 - see below
-            # A checkpoint written mid-flush is truncated, and pickle does not
-            # fail in one predictable way on those: a real truncated file here
-            # raised MemoryError, not EOFError or UnpicklingError, because the
-            # header promises a length the file does not contain. Catching the
-            # two obvious types would have let exactly the case this guard
-            # exists for crash the run. Any failure to read means start over.
-            _LOG.warning("checkpoint %s is unreadable (%s: %s); starting from "
-                         "scratch", args.out, type(exc).__name__, exc)
-            prior = None
-        if prior and prior.get("cam") == args.cam:
-            cache = {int(f): v for f, v in prior.get("frames", {}).items()}
-            if args.ids:
-                # per (frame, track) for a subset: a cached frame is done only where every asked track is in it
-                ids_ = set(int(v) for v in args.ids)
-                done = {f for f in wanted if f in cache and all(t in cache[f] for t in set(df[df["frame"] == f]["track_id"].astype(int)) & ids_)}
-            else:
-                done = set(cache) & wanted
-            wanted = wanted - done
-            _LOG.info("resuming: %d frames already cached, %d still to pose",
-                      len(done), len(wanted))
-            if not wanted:
-                _LOG.info("nothing left to do")
-                return
-        elif prior:
-            raise SetupError(
-                f"{args.out} holds {prior.get('cam')!r} frames but --cam is "
-                f"{args.cam!r}. Refusing to mix two cameras in one cache; "
-                "delete it or choose another --out.")
+    # cost the whole run. Each batch is its own atomic shard (pose_checkpoint),
+    # so an interruption costs at most the batch in flight, never the cache.
+    ckpt = PoseCheckpoint(args.out, args.cam, args.stride)
+    if args.resume:
+        ckpt.load()
+        if ids_:
+            # per (frame, track) for a subset: a cached frame is done only where
+            # every asked track is in it
+            asked = df.groupby("frame")["track_id"].agg(lambda s: set(int(t) for t in s))
+            done = {f for f in wanted if f in ckpt.frames
+                    and asked.get(f, set()) <= set(ckpt.frames[f])}
+        else:
+            counts = ckpt.reconcile(current_keys)
+            _LOG.info("checkpoint: %d frames checked against tracks.parquet, %d legacy, "
+                      "%d dropped as stale", counts["kept"], counts["unchecked"],
+                      counts["stale"] + counts["gone"])
+            done = ckpt.done(wanted)
+        wanted = wanted - done
+        _LOG.info("resuming: %d frames already cached, %d still to pose",
+                  len(done), len(wanted))
+        if not wanted:
+            ckpt.finish()          # fold any shards (and dropped frames) into the file
+            _LOG.info("nothing left to do")
+            return
+    elif ckpt.shard_dir.is_dir():
+        shutil.rmtree(ckpt.shard_dir)
+    rows_by_frame = {int(f): g for f, g in df.groupby("frame", sort=False)}
+    last_wanted = max(wanted, default=-1)
+    batch_keys: dict[int, str] = {}
     pending_crops, pending_meta = [], []
     t0 = time.time()
     n_done = 0
 
     def _flush():
-        nonlocal pending_crops, pending_meta
+        """Pose the pending crops and write them, with every frame visited since the
+        last flush, as one shard."""
+        nonlocal pending_crops, pending_meta, batch_keys
+        posed: dict[int, dict[int, dict]] = {}
         if not pending_crops:
+            if batch_keys:
+                ckpt.add_batch({}, batch_keys)
+            batch_keys = {}
             return
         out = infer_crops(np.asarray(pending_crops, np.uint8),
                           np.asarray([m["bbox"] for m in pending_meta], float),
                           cfg)
         for i, meta in enumerate(pending_meta):
-            cache.setdefault(meta["frame"], {})[meta["track_id"]] = {
+            posed.setdefault(meta["frame"], {})[meta["track_id"]] = {
                 "betas": np.asarray(out["betas"][i], np.float32),
                 "body_pose": np.asarray(out["body_pose"][i], np.float32),
                 "global_orient": np.asarray(out["global_orient"][i], np.float32),
@@ -160,14 +171,33 @@ def main() -> None:
                 "joints2d": np.asarray(out["joints2d"][i], np.float32),
                 "joints3d_cam": np.asarray(out["joints3d_cam"][i], np.float32),
             }
+        frames_out = {}
+        for f, by_tid in posed.items():
+            # --ids adds tracks to a cached frame; a full run replaces the frame
+            merged = dict(ckpt.frames.get(f, {})) if ids_ else {}
+            merged.update(by_tid)
+            frames_out[f] = merged
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        ckpt.add_batch(frames_out, batch_keys)
         pending_crops, pending_meta = [], []
+        batch_keys = {}
 
     frames_in_batch = 0
     for idx, rgb in iter_frames(play / f"{args.cam}.mp4", stride=1):
+        if idx > last_wanted:
+            break                      # the rest of the video holds nothing asked for
         if idx not in wanted:
             continue
         h_img, w_img = rgb.shape[:2]
-        for r in df[df["frame"] == idx].itertuples():
+        rows = rows_by_frame.get(idx)
+        if ids_:
+            # The frame's key moves to today's only if the rest of it was posed
+            # from today's boxes; otherwise the frame stays as checked as it was.
+            if ckpt.keys.get(idx) == rest_keys.get(idx, frame_key(())):
+                batch_keys[idx] = current_keys.get(idx, frame_key(()))
+        else:
+            batch_keys[idx] = current_keys.get(idx, frame_key(()))
+        for r in (rows.itertuples() if rows is not None else ()):
             x1, y1 = max(0, int(r.bbox_x1)), max(0, int(r.bbox_y1))
             x2, y2 = min(w_img, int(r.bbox_x2)), min(h_img, int(r.bbox_y2))
             if x2 - x1 < MIN_BOX_W or y2 - y1 < MIN_BOX_H:
@@ -184,19 +214,11 @@ def main() -> None:
             _LOG.info("posed %d/%d frames (%.2f frames/s, %.0f s left)",
                       n_done, len(wanted), rate,
                       (len(wanted) - n_done) / max(1e-6, rate))
-            # Checkpoint as we go: this run is long, and losing an hour of GPU
-            # time to an interruption is avoidable.
-            args.out.parent.mkdir(parents=True, exist_ok=True)
-            with open(args.out, "wb") as fh:
-                pickle.dump({"cam": args.cam, "stride": args.stride,
-                             "frames": cache}, fh)
     _flush()
 
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    with open(args.out, "wb") as fh:
-        pickle.dump({"cam": args.cam, "stride": args.stride, "frames": cache}, fh)
-    n_poses = sum(len(v) for v in cache.values())
-    _LOG.info("wrote %s: %d frames, %d poses (%.0f s)", args.out, len(cache),
+    ckpt.finish()
+    n_poses = sum(len(v) for v in ckpt.frames.values())
+    _LOG.info("wrote %s: %d frames, %d poses (%.0f s)", args.out, len(ckpt.frames),
               n_poses, time.time() - t0)
 
 
