@@ -73,9 +73,12 @@ def play_start_frame(play_dir):
 def broadcast_camera(track, f: int, offset: int, width: int, height: int):
     """``(K, R, t, g)`` of a broadcast camera for timeline frame ``f``: its own clip's frame ``g = f + offset``
     (the endzone clip runs clip_offset.json frames off the sideline's, which the timeline is on), or the last
-    solved frame before it, with ``K`` scaled to ``width`` x ``height``. Raises when no solved frame is at or
-    before ``f + offset`` rather than drawing the bodies through a camera from another instant."""
-    g = min(int(f) + int(offset), len(track.conf) - 1)
+    solved frame before it, with ``K`` scaled to ``width`` x ``height``. Raises when ``f + offset`` is outside
+    the clip, or no solved frame is at or before it, rather than drawing the bodies through a camera from
+    another instant (main drops the frames outside the clip first, see frames_in_clip)."""
+    g = int(f) + int(offset)
+    if not 0 <= g < len(track.conf):
+        raise ValueError(f"timeline frame {f} is camera frame {g}, outside its clip [0, {len(track.conf)})")
     while g >= 0 and track.conf[g] <= 0:
         g -= 1
     if g < 0:
@@ -84,6 +87,11 @@ def broadcast_camera(track, f: int, offset: int, width: int, height: int):
     K[0, :] *= width / float(track.width)
     K[1, :] *= height / float(track.height)
     return K, np.asarray(track.R[g], float), np.asarray(track.t[g], float), g
+
+
+def frames_in_clip(frames, offset: int, n: int):
+    """The timeline frames whose camera frame ``f + offset`` is inside a clip of ``n`` frames."""
+    return [f for f in frames if 0 <= int(f) + int(offset) < n]
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -356,6 +364,13 @@ def main(argv=None) -> None:
         print(f"camera: the {args.view_camera} broadcast camera's own pose per frame "
               f"({int(view_track.width)}x{int(view_track.height)} scaled to {args.width}x{args.height}), "
               f"its frame = timeline frame {view_offset:+d}")
+        n0 = len(frames)
+        frames = frames_in_clip(frames, view_offset, len(view_track.conf))
+        if n0 - len(frames):
+            print(f"camera: {n0 - len(frames)} of {n0} rendered frames are outside the {args.view_camera} clip "
+                  f"and left out")
+        if not frames:
+            raise SystemExit(f"no rendered frame is inside the {args.view_camera} clip")
 
     def broadcast_view(f):
         """``(K, R, t)`` of the broadcast camera at timeline frame ``f`` (see broadcast_camera)."""

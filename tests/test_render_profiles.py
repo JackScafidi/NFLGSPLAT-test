@@ -105,6 +105,16 @@ def test_the_endzone_camera_is_read_on_its_own_clock(k05):
 def test_unsolved_frames_walk_back_and_none_at_all_fails(k05):
     tr = track([0, 1, 1, 0, 0, 1])
     assert k05.broadcast_camera(tr, 4, 0, 1920, 1080)[3] == 2
-    assert k05.broadcast_camera(tr, 40, 0, 1920, 1080)[3] == 5     # past the clip: its last solved frame
     with pytest.raises(ValueError, match="no solved camera frame"):
         k05.broadcast_camera(tr, 0, 0, 1920, 1080)
+
+
+def test_frames_outside_the_clip_are_refused_and_trimmed(k05):
+    tr = track([1.0] * 6)
+    for f, off in ((6, 0), (40, 0), (2, -3), (3, 3)):
+        with pytest.raises(ValueError, match="outside its clip"):
+            k05.broadcast_camera(tr, f, off, 1920, 1080)
+    assert k05.broadcast_camera(tr, 5, 0, 1920, 1080)[3] == 5
+    assert k05.frames_in_clip(range(10), 0, 6) == [0, 1, 2, 3, 4, 5]
+    assert k05.frames_in_clip(range(10), -3, 6) == [3, 4, 5, 6, 7, 8]
+    assert k05.frames_in_clip(range(10), 7, 6) == []

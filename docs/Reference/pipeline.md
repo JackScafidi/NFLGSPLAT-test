@@ -78,7 +78,8 @@ hifi      scripts/05k_render_hifi.py          THE DELIVERABLE: render.timeline g
                                               --profile NAME takes a named look from
                                               configs/render_profiles.yaml (flags still win);
                                               --view-camera endzone reads the endzone pose at
-                                              timeline frame + clip_offset.json
+                                              timeline frame + clip_offset.json; frames
+                                              outside that clip are left out (count printed)
 render    scripts/05d_render_play.py          preview, world mode: bodies at the fused placement with the
                                               fitted appearance (--fitted-appearance); CPU preview
                                               splatter; --ply-dir writes scene PLYs for 05h (gsplat)
