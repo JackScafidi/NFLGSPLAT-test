@@ -141,7 +141,9 @@ def exclusive_masks(logits, shape, *, margin: float = UNCERTAIN_MARGIN, scores=N
         b[:] = np.where(top, lg, b)
         o[:] = np.where(top, k, o)
     claimed = best > 0
-    unsure = claimed & (second > 0) & (best - second < margin)
+    # second > 0 implies both logits are finite (no -inf - -inf where no window reaches)
+    unsure = claimed & (second > 0)
+    unsure[unsure] = (best[unsure] - second[unsure]) < margin
     for k, (pid, x0, y0, lg) in enumerate(items):
         sl = (slice(y0 - uy0, y0 - uy0 + lg.shape[0]), slice(x0 - ux0, x0 - ux0 + lg.shape[1]))
         mine = (owner[sl] == k) & claimed[sl]
