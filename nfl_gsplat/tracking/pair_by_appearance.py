@@ -230,6 +230,31 @@ def global_ids_checked(n_s: int, n_e: int, pairs, spans_s=None, spans_e=None, *,
     return g[:n_s], g[n_s:], dropped
 
 
+def _smooth_runs(frames, pts, width: int):
+    """Centred ``width``-frame moving average of ``pts [n, 2]`` within each run of consecutive
+    ``frames``, each point the mean of the real samples its window covers.
+
+    The earlier ``np.convolve(x, ones / width, mode="same")`` over the whole track padded
+    with zeros: the first and last ``width // 2`` points were pulled toward field (0, 0) (a
+    player standing at x = -30 m started at -16 m) and the pairing's mean offset took 1.1 m
+    of error on a 100-frame track, 3.7 m on a 30-frame one. It also ran across frame gaps
+    (the tracker's missed frames, frames the camera solve failed on), averaging points
+    seconds apart as if adjacent. Where the whole kernel fits inside a run the value is the
+    old one exactly."""
+    out = np.asarray(pts, float).copy()
+    ker = np.ones(int(width))
+    lo = (len(ker) - 1) // 2                       # np.convolve's "same" alignment
+    breaks = np.flatnonzero(np.diff(np.asarray(frames)) != 1) + 1
+    for run in np.split(np.arange(len(out)), breaks):
+        n = len(run)
+        if n < 2:
+            continue
+        cover = np.convolve(np.ones(n), ker)[lo:lo + n]
+        for k in range(out.shape[1]):
+            out[run, k] = np.convolve(out[run, k], ker)[lo:lo + n] / cover
+    return out
+
+
 def cam_tracks_from_frame(df, cams, *, kit_margin: float = 0.4, min_number_votes: int = MIN_NUMBER_VOTES,
                           smooth: int = 15, ankles=None):
     """``(side, end)`` lists of CamTrack from a tracks(_identity).parquet with
@@ -264,8 +289,7 @@ def cam_tracks_from_frame(df, cams, *, kit_margin: float = 0.4, min_number_votes
         if len(fr) < 3:
             continue
         if smooth > 1 and len(fr) >= smooth:
-            ker = np.ones(smooth) / smooth
-            pts = np.column_stack([np.convolve(pts[:, k], ker, mode="same") for k in range(2)])
+            pts = _smooth_runs(fr, pts, smooth)
         # The kit of a TRACK is the side its median box sits on, not a vote among the boxes that
         # clear a threshold. The threshold (|margin| >= 0.4, i.e. 80 % of the way from the split
         # to a cluster centre) left a third of play 1's tracks with no kit at all, and an unknown

@@ -164,3 +164,80 @@ def test_a_weak_kit_vote_does_not_veto_a_pair():
     # two strong votes that disagree stay vetoed
     e2 = CamTrack("endzone", 0, fr, xy_e, 0, -1, 0.95, 40)
     assert pair_by_appearance([s], [e2], weak_kit=True) == []
+
+
+def _cam_df_and_track(frames, xy, *, conf=None):
+    """One sideline track whose ground points are ``xy`` (given as ankles) on ``frames``."""
+    import numpy as np
+    import pandas as pd
+
+    from nfl_gsplat.calibration.cameras_io import CameraTrack
+
+    T = int(max(frames)) + 1
+    tr = CameraTrack(K=np.repeat(np.eye(3)[None], T, 0), R=np.repeat(np.eye(3)[None], T, 0),
+                     t=np.zeros((T, 3)), conf=np.ones(T) if conf is None else conf, width=1920, height=1080)
+    df = pd.DataFrame([{"cam": "sideline", "track_id": 7, "frame": int(f), "bbox_x1": 0.0, "bbox_x2": 1.0,
+                        "bbox_y1": 0.0, "bbox_y2": 1.0} for f in frames])
+    ankles = {("sideline", int(f), 7): np.asarray(p, float) for f, p in zip(frames, xy)}
+    return df, {"sideline": tr, "endzone": tr}, ankles
+
+
+def test_smoothing_keeps_a_standing_player_in_place_at_the_track_ends():
+    # zero-padded edges pulled the first and last 7 points toward field (0, 0): a player
+    # standing at x = -30 m started at about -16 m
+    import numpy as np
+
+    from nfl_gsplat.tracking.pair_by_appearance import cam_tracks_from_frame
+
+    frames = np.arange(30)
+    df, cams, ank = _cam_df_and_track(frames, [(-30.0, 12.0)] * 30)
+    side, _ = cam_tracks_from_frame(df, cams, ankles=ank, smooth=15)
+    assert np.allclose(side[0].xy, [[-30.0, 12.0]] * 30)
+
+
+def test_smoothing_leaves_the_interior_of_a_linear_track_as_the_full_kernel_gives_it():
+    import numpy as np
+
+    from nfl_gsplat.tracking.pair_by_appearance import cam_tracks_from_frame
+
+    frames = np.arange(60)
+    xy = np.column_stack([0.3 * frames - 20.0, 0.05 * frames + 1.0])
+    df, cams, ank = _cam_df_and_track(frames, xy)
+    side, _ = cam_tracks_from_frame(df, cams, ankles=ank, smooth=15)
+    ker = np.ones(15) / 15
+    full = np.column_stack([np.convolve(xy[:, k], ker, mode="same") for k in range(2)])
+    assert np.allclose(side[0].xy[7:-7], full[7:-7])      # where the whole kernel fits: unchanged
+    # the ends average only the real samples their window covers (the first point: frames 0-7)
+    assert np.allclose(side[0].xy[0], xy[:8].mean(axis=0))
+    assert np.allclose(side[0].xy[-1], xy[-8:].mean(axis=0))
+
+
+def test_smoothing_does_not_average_across_a_frame_gap():
+    # frames 20-39 missing: the player stood at x = -30 before and at x = +10 after; the run
+    # before the gap must not be pulled toward the run after it
+    import numpy as np
+
+    from nfl_gsplat.tracking.pair_by_appearance import cam_tracks_from_frame
+
+    frames = np.concatenate([np.arange(0, 20), np.arange(40, 60)])
+    xy = [(-30.0, 5.0)] * 20 + [(10.0, 5.0)] * 20
+    df, cams, ank = _cam_df_and_track(frames, xy)
+    side, _ = cam_tracks_from_frame(df, cams, ankles=ank, smooth=15)
+    assert np.array_equal(side[0].frames, frames)
+    assert np.allclose(side[0].xy, xy)
+
+
+def test_smoothing_breaks_at_a_frame_the_camera_track_has_no_confidence_on():
+    # the row exists but the camera solve failed on frame 20, so it is dropped: still a gap
+    import numpy as np
+
+    from nfl_gsplat.tracking.pair_by_appearance import cam_tracks_from_frame
+
+    frames = np.arange(41)
+    conf = np.ones(41)
+    conf[20] = 0.0
+    xy = [(-30.0, 5.0)] * 20 + [(0.0, 0.0)] + [(10.0, 5.0)] * 20
+    df, cams, ank = _cam_df_and_track(frames, xy, conf=conf)
+    side, _ = cam_tracks_from_frame(df, cams, ankles=ank, smooth=15)
+    assert 20 not in side[0].frames
+    assert np.allclose(side[0].xy, [(-30.0, 5.0)] * 20 + [(10.0, 5.0)] * 20)
