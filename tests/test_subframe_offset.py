@@ -66,12 +66,12 @@ def test_unsolved_or_out_of_range_neighbours_are_refused():
     assert intr.width == 1920 and pose.R.shape == (3, 3)
 
 
-def make_play(true_off, *, T=160, n_players=8, noise_px=1.0, seed=3):
+def make_play(true_off, *, T=160, n_players=8, noise_px=1.0, seed=3, speed=(5.0, 9.0)):
     """Sideline frame f shows time f; endzone frame fe shows time fe - true_off (fractional)."""
     rng = np.random.default_rng(seed)
     side_c, end_c = (-3.7, -101.6, 42.5), (88.0, 0.6, 21.0)
     ta, tb = track(side_c, 9400.0, T), track(end_c, 15000.0, T)
-    starts = [(rng.uniform(-40, -10), rng.uniform(-15, 15), rng.uniform(5, 9), rng.uniform(0, 2 * np.pi))
+    starts = [(rng.uniform(-40, -10), rng.uniform(-15, 15), rng.uniform(*speed), rng.uniform(0, 2 * np.pi))
               for _ in range(n_players)]
 
     def body(p, time):
@@ -180,3 +180,30 @@ def test_05n_fractional_pairs_need_the_joint_in_both_neighbouring_frames():
     assert frames == [5]
     assert obs["endzone"]["uv"][0, 0] == pytest.approx([12.5, 12.5])
     assert obs["endzone"]["conf"][0, 3] == 0.0 and obs["endzone"]["conf"][0, 2] == 1.0
+
+
+def test_subframe_score_has_no_noise_floor_dip_between_frames():
+    """Standing players: no offset fits better than another, so the median miss must be flat in the
+    fraction. A linear read between two frames averages two noise draws and dips ~7 % at the half
+    frame (calib-joint J3); the Gaussian read must not."""
+    from nfl_gsplat.pose.clip_offset import _endzone_pairs, _miss_at
+
+    T, n = 60, 40
+    ta, tb, kdf, _ = make_play(-6.0, T=T, n_players=n, noise_px=2.0, seed=0, speed=(0.0, 0.0))
+    moving = {(f, p) for f in range(T) for p in range(n)}
+    pairs = _endzone_pairs(kdf, ta, tb, moving, -6, cam_a="sideline", cam_b="endzone", min_conf=0.5)
+    curve = np.array([np.median(_miss_at(pairs, ta, tb, o, -6)) for o in np.linspace(-7.0, -5.0, 21)])
+    assert curve.max() / curve.min() < 1.03
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("true_off", [-6.8, -6.2])
+def test_subframe_offset_is_not_pulled_to_the_half_frame(true_off):
+    """Slow runners and 2 px of noise, offsets 0.2 and 0.8 of a frame past -7: the linear read put
+    them 0.16-0.18 frame toward -6.5 on every seed; the Gaussian read is unbiased."""
+    est = []
+    for seed in range(6):
+        ta, tb, kdf, tdf = make_play(true_off, T=60, n_players=40, noise_px=2.0, seed=seed, speed=(3.0, 5.0))
+        moving = ground_speeds(tdf, ta, fps=59.94, speed_min=1.0)
+        est.append(refine_offset(kdf, ta, tb, moving, round(true_off), n_boot=1)[0])
+    assert abs(np.mean(est) - true_off) < 0.1

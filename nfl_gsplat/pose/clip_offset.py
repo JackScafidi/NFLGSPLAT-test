@@ -174,14 +174,33 @@ def miss_by_offset(keypoints: pd.DataFrame, track_a, track_b, moving, offsets, *
 
 SUBFRAME_STEP: float = 0.05
 N_BOOT: int = 200
+SUBFRAME_KERNEL_SD: float = 1.0      # frames; the endzone keypoints are read through this Gaussian
+SUBFRAME_KERNEL_R: int = 3           # frames beyond centre +- 1 the read needs: ceil(3 sd)
+
+
+def _subframe_weights(offset: float, centre: int, sd: float = SUBFRAME_KERNEL_SD,
+                      r: int = SUBFRAME_KERNEL_R) -> np.ndarray:
+    """[2r + 3] normalised Gaussian weights (sd ``sd`` frames) of the endzone samples at frames
+    ``f + centre + d``, d = -1-r .. 1+r, read at endzone time ``f + offset``.
+
+    WHY not a linear read between the two neighbouring frames: that averages two noise draws, so its
+    noise variance is ((1-a)^2 + a^2) sigma^2, half as large at a half frame as on a frame, and the
+    median miss is lowest at the half frame whatever the true offset (calib-joint J3). A Gaussian
+    read of sd 1 frame has a noise gain (sum of squared weights) flat in the fraction to about 1e-4
+    (the ripple is exp(-pi^2 sd^2)), and, being symmetric, it does not shift time. An unweighted
+    least-squares fit over a fixed window is no cure: its variance grows away from the window's
+    middle, which pulls the offset toward whole frames instead."""
+    d = centre + np.arange(-1 - r, 2 + r) - float(offset)
+    w = np.exp(-0.5 * (d / sd) ** 2)
+    return w / w.sum()
 
 
 def _endzone_pairs(keypoints, track_a, track_b, moving, centre: int, *, cam_a, cam_b, min_conf):
     """The fixed sample set for a sub-frame curve around integer offset ``centre``.
 
     A (frame f, id, joint) is kept when the sideline has it and the endzone has the same joint at
-    frames f+centre-1, f+centre and f+centre+1, all with solved cameras, and the (f, id) keeps 2+ such
-    joints. Every fractional offset in [centre-1, centre+1] is then scored on the SAME pairs, so the
+    every frame f+centre-1-R .. f+centre+1+R (R = SUBFRAME_KERNEL_R, the Gaussian read's reach), all
+    with solved cameras, and the (f, id) keeps 2+ such joints. Every fractional offset in [centre-1, centre+1] is then scored on the SAME pairs, so the
     curve moves only with the offset, never with which samples happen to exist."""
     k = keypoints[(keypoints["conf"] >= min_conf) & keypoints["joint"].isin(JOINTS)]
     cols = ["frame", "global_player_id", "joint"]
@@ -195,7 +214,7 @@ def _endzone_pairs(keypoints, track_a, track_b, moving, centre: int, *, cam_a, c
     A = A[_frames_ok(track_a, A["frame"].to_numpy())]
     B = B[_frames_ok(track_b, B["frame"].to_numpy())].set_index(cols)
     m = A.rename(columns={"x": "xa", "y": "ya"})
-    for d in (-1, 0, 1):
+    for d in range(-1 - SUBFRAME_KERNEL_R, 2 + SUBFRAME_KERNEL_R):
         sh = B.rename(columns={"x": f"x{d:+d}", "y": f"y{d:+d}"})
         m = m.assign(fe=m["frame"] + centre + d).merge(
             sh, left_on=["fe", "global_player_id", "joint"], right_index=True)
@@ -206,23 +225,19 @@ def _endzone_pairs(keypoints, track_a, track_b, moving, centre: int, *, cam_a, c
 
 def _miss_at(pairs, track_a, track_b, offset: float, centre: int):
     """Per-pair miss (m) with the endzone read at sideline frame + ``offset`` (fractional, within
-    ``centre`` +- 1): keypoints linearly between the two neighbouring frames, camera by track_interp."""
+    ``centre`` +- 1): keypoints through the Gaussian read of _subframe_weights, camera by
+    track_interp."""
     from nfl_gsplat.calibration.track_interp import interpolate_cameras
 
     if not centre - 1 <= offset <= centre + 1:
         raise ValueError(f"offset {offset} outside the pair set's range {centre} +- 1")
     f = pairs["frame"].to_numpy(np.int64)
     te = f + float(offset)
-    i0 = np.floor(te + 1e-9).astype(np.int64)               # 1e-9: 0.1 * 3 must land on frame 0, not -1
-    a = np.clip(te - i0, 0.0, 1.0)
-    rel0 = i0 - f - centre                                  # -1, 0, or +1 (then a == 0)
-    X = pairs[["x-1", "x+0", "x+1"]].to_numpy(float)
-    Y = pairs[["y-1", "y+0", "y+1"]].to_numpy(float)
-    r = np.arange(len(f))
-    j0 = rel0 + 1
-    j1 = np.minimum(j0 + 1, 2)
-    uv_b = np.c_[(1 - a) * X[r, j0] + a * X[r, j1], (1 - a) * Y[r, j0] + a * Y[r, j1]]
-    Kb, Rb, tb = interpolate_cameras(track_b, i0 + a)
+    ds = range(-1 - SUBFRAME_KERNEL_R, 2 + SUBFRAME_KERNEL_R)
+    w = _subframe_weights(offset, centre)
+    uv_b = np.c_[pairs[[f"x{d:+d}" for d in ds]].to_numpy(float) @ w,
+                 pairs[[f"y{d:+d}" for d in ds]].to_numpy(float) @ w]
+    Kb, Rb, tb = interpolate_cameras(track_b, te)
     CA, dA = _rays(np.asarray(track_a.K, float)[f], np.asarray(track_a.R, float)[f],
                    np.asarray(track_a.t, float)[f], pairs[["xa", "ya"]].to_numpy(float))
     CB, dB = _rays(Kb, Rb, tb, uv_b)
@@ -243,8 +258,9 @@ def refine_offset(keypoints, track_a, track_b, moving, best: int, *, cam_a="side
     pairs = _endzone_pairs(keypoints, track_a, track_b, moving, int(best), cam_a=cam_a, cam_b=cam_b,
                            min_conf=min_conf)
     if len(pairs) < min_pairs:
-        raise CalibrationError(f"clip offset: {len(pairs)} moving keypoint pairs see the endzone on three "
-                               f"frames around {best:+d}; need {min_pairs} for a sub-frame offset")
+        raise CalibrationError(f"clip offset: {len(pairs)} moving keypoint pairs see the endzone on all "
+                               f"{2 * SUBFRAME_KERNEL_R + 3} frames around {best:+d}; need {min_pairs} "
+                               "for a sub-frame offset")
     n_steps = int(round(2.0 / step))
     grid = best - 1.0 + 2.0 * np.arange(n_steps + 1) / n_steps
     miss = np.stack([_miss_at(pairs, track_a, track_b, float(o), int(best)) for o in grid])   # [G, N]
