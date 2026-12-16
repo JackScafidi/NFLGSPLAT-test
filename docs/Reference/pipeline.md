@@ -74,7 +74,11 @@ hifi      scripts/05k_render_hifi.py          THE DELIVERABLE: render.timeline g
                                               --fov 50 (dolly on the smoothed centroid, ~16 s/frame;
                                               the 34 m camera is 10 s, a 20 m one 50 s); --uniforms
                                               (synthetic kit by region, THE look); --pads (shoulders
-                                              out) judged on a frame: negligible at 150 px, off
+                                              out) judged on a frame: negligible at 150 px, off.
+                                              A frame's bodies go through ONE batched SMPL-X forward
+                                              (play_timeline.placed_bodies, --body-batch 64), not one
+                                              per body; --body-batch 1 is the old path bit for bit, a
+                                              batch differs only by float32 rounding (< 1 um)
 render    scripts/05d_render_play.py          preview, world mode: bodies at the fused placement in the
                                               colours sampled from the footage (median); CPU preview
                                               splatter; --ply-dir writes scene PLYs for 05h (gsplat)

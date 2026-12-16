@@ -105,6 +105,10 @@ def main() -> None:
                     help="write every drawn body's 22 world joints per frame (JSON) for the interactive viewer")
     ap.add_argument("--no-render", action="store_true",
                     help="build the bodies (poses, gait, throw, catch, carry, fall) but do not rasterise: for --export-joints")
+    ap.add_argument("--body-batch", type=int, default=64,
+                    help="bodies per SMPL-X forward (play_timeline.placed_bodies): a frame's ~22 bodies in one call. "
+                         "1 is the old one-forward-per-body path, bit for bit; a larger batch differs from it only "
+                         "by float32 rounding in the batched matmuls (under a micrometre)")
     ap.add_argument("--fov", type=float, default=55.0, help="horizontal field of view, degrees")
     ap.add_argument("--sky", action="store_true",
                     help="a night-stadium backdrop above the field (render.sky: sky gradient to the camera's horizon, a "
@@ -146,6 +150,8 @@ def main() -> None:
     ap.add_argument("--no-resume", dest="resume", action="store_false",
                     help="re-render frames whose PNG already exists (default: skip them)")
     args = ap.parse_args()
+    if args.body_batch < 1:
+        ap.error(f"--body-batch must be >= 1, got {args.body_batch}")
     if args.export_joints is not None and args.no_render and args.resume:
         # the export is filled inside the frame loop; resume would skip every frame whose PNG exists and
         # write an empty file over the last good one (2026-09-22, the v95 joints)
@@ -165,7 +171,7 @@ def main() -> None:
     from nfl_gsplat.render import uniform as un
     from nfl_gsplat.render import timeline as tlm
     from nfl_gsplat.render.carry import ball_at_hand, ball_between_hands, carry_body_pose, catch_body_pose, throw_body_pose
-    from nfl_gsplat.render.play_timeline import load_play_timeline, placed_body
+    from nfl_gsplat.render.play_timeline import load_play_timeline, placed_bodies
     from nfl_gsplat.render.stance import stance_body_pose, stance_weights
 
     P = args.play_dir
@@ -366,7 +372,8 @@ def main() -> None:
 
         tracks_g = _lct_g(P / "cameras.npz")
 
-    def body_batch(s, f):
+    def posed_state(s, f):
+        """The state as drawn on frame f: the stance, throw, catch, carry and fall poses over its fitted pose."""
         sw = stance_w.get((int(s.pid), f))
         if sw:                                    # the quarterback held under centre: his stance, not a copied crouch
             s = dataclasses.replace(s, body_pose=stance_body_pose(s.body_pose, sw))
@@ -383,7 +390,14 @@ def main() -> None:
         if fp:                                    # the tackle: pitched to the turf, legs curled, the carrier's arms on the ball
             s = dataclasses.replace(s, body_pose=tackled_body_pose(s.body_pose, fp[0]),
                                     global_orient=fall_orient(s.global_orient, fp[0], direction=fp[1]))
-        verts, joints = placed_body(s, model)
+        return s
+
+    def body_batch(s, f, placed):
+        """A posed state's (posed_state) splats from its placed (verts, joints) (placed_bodies)."""
+        th = throw_w.get((s.pid, f))
+        ca = catch_w.get((s.pid, f))
+        w = hold_w.get((s.pid, f), 0.0)
+        verts, joints = placed
         if th is not None and f < throw_release and th[0] >= 0.5:
             hands_at[f] = ball_at_hand(joints, args.throw_hand)
         elif ca is not None and f >= catch_frame:
@@ -467,6 +481,11 @@ def main() -> None:
               f"the throw by {meta.get('passer')} ({args.throw_hand}) on {len(throw_w)} frames around {meta.get('release')}"
               if ball else "ball: no ball.json in the play dir")
 
+    def frame_bodies(states, f):
+        """Every body of frame f, in state order: one batched SMPL-X forward for the frame (placed_bodies), not one per body."""
+        posed = [posed_state(s, f) for s in states]
+        return [body_batch(s, f, vj) for s, vj in zip(posed, placed_bodies(posed, model, batch=args.body_batch))]
+
     def ball_batch(f):
         xyz, v = ball[f]
         if f in hands_at:
@@ -484,10 +503,9 @@ def main() -> None:
             continue
         states = tl.states.get(f, [])
         if args.no_render:
-            for s in states:
-                body_batch(s, f)                          # fills the export and the holder's hands
+            frame_bodies(states, f)                       # fills the export and the holder's hands
             continue
-        scene = merge([field] + [body_batch(s, f) for s in states] + ([ball_batch(f)] if f in ball else []))
+        scene = merge([field] + frame_bodies(states, f) + ([ball_batch(f)] if f in ball else []))
         sp = st.SceneParams.from_batch(scene, device=args.device)
         if path is not None and f in path:
             R_v, t_v = look_at(*path[f])
