@@ -112,6 +112,10 @@ def main() -> None:
     ap.add_argument("--shade", action="store_true",
                     help="light the bodies (render.shade: a stadium key light through each splat's own normal) "
                          "instead of the flat kit colours")
+    ap.add_argument("--linear", action="store_true",
+                    help="colour-managed render (render.colour): every colour decoded from sRGB to linear light, lit "
+                         "(--shade, with render.shade.LINEAR_LIGHT) and composited and blurred (--post-blur) in linear, "
+                         "encoded to sRGB once at the output; default off (the gamma-space render as before)")
     ap.add_argument("--splat-sigma", type=float, default=1.0,
                     help="multiplier on every splat's in-plane extent (bodies and field)")
     ap.add_argument("--splat-opacity", type=float, default=None,
@@ -161,6 +165,7 @@ def main() -> None:
     from nfl_gsplat.compositing.mesh_to_gaussians import merge, mesh_to_gaussians
     from nfl_gsplat.compositing.preview_cpu import intrinsics, look_at
     from nfl_gsplat.field.procedural_field import render_field_texture, texture_to_gaussians
+    from nfl_gsplat.render import colour as col
     from nfl_gsplat.render import helmet as hm
     from nfl_gsplat.render import shade as shd
     from nfl_gsplat.render import uniform as un
@@ -307,6 +312,19 @@ def main() -> None:
         return batch
 
     field = tune(field)
+
+    def lit(batch):
+        """--linear then --shade on a built batch: decode its colours to linear light, then the stadium key light
+        through each splat's normal (the linear light set when --linear). Neither flag: the batch untouched."""
+        if args.linear:
+            batch = col.batch_to_linear(batch)
+        if args.shade:
+            batch = shd.lit_batch(batch, **(shd.LINEAR_LIGHT if args.linear else {}))
+        return batch
+
+    if args.linear:
+        field = col.batch_to_linear(field)
+        print("colour: linear light (sRGB decoded on input, shaded and composited linear, sRGB encoded on output)")
     centre = np.median(np.concatenate([np.stack([s.xy for s in tl.states[f]])
                                        for f in frames if f in tl.states]), axis=0)
     target = np.array([centre[0], centre[1], 1.0])
@@ -441,14 +459,10 @@ def main() -> None:
             shell = hm.HELMET_RGB.get(team, hm.DEFAULT_HELMET_RGB)
             verts, colour = hm.wear_helmet(verts, colour, head, shell)
             verts, colour = hm.wear_facemask(verts, colour, head, face, hm.FACEMASK_RGB.get(team, hm.DEFAULT_FACEMASK_RGB))
-        body = tune(mesh_to_gaussians(verts, faces, colour=colour))
-        if args.shade:                            # the stadium's key light through each splat's normal
-            body = shd.lit_batch(body)
+        body = lit(tune(mesh_to_gaussians(verts, faces, colour=colour)))   # --linear, then --shade's key light
         if args.uniforms and s.pid in decal_of:
             decal, num_rgb = decal_of[s.pid]
-            dec = un.decal_gaussians(decal, verts, faces, num_rgb)
-            if args.shade:
-                dec = shd.lit_batch(dec)
+            dec = lit(un.decal_gaussians(decal, verts, faces, num_rgb))
             if dec is not None:
                 return merge([body, dec])
         return body
@@ -509,7 +523,8 @@ def main() -> None:
         if f in hands_at:
             xyz = hands_at[f]                     # in the holder's hands, wherever his arms are
         verts, bfaces, colours = ball_mesh(xyz, v)
-        return tune(mesh_to_gaussians(verts, bfaces, colour=colours))
+        b = tune(mesh_to_gaussians(verts, bfaces, colour=colours))
+        return col.batch_to_linear(b) if args.linear else b
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
     t0 = time.time()
@@ -534,15 +549,24 @@ def main() -> None:
             if args.sky:
                 from nfl_gsplat.render import sky as _sky
 
-                bg = torch.from_numpy(_sky.backdrop(np.asarray(K_v, float), np.asarray(R_v, float), np.asarray(t_v, float), args.width, args.height))
+                sky_rgb = _sky.backdrop(np.asarray(K_v, float), np.asarray(R_v, float), np.asarray(t_v, float), args.width, args.height)
+                bg = torch.from_numpy(col.srgb_to_linear(sky_rgb) if args.linear else sky_rgb)
             else:
-                bg = (0.06, 0.06, 0.08)
+                bg = tuple(col.srgb_to_linear(np.array([0.06, 0.06, 0.08])).tolist()) if args.linear else (0.06, 0.06, 0.08)
             img = st.render(sp, K_v, R_v, t_v, crop=(0, 0, args.width, args.height), background=bg)
-        frame = (255 * img.clamp(0, 1).cpu().numpy()).astype(np.uint8)
-        if args.post_blur > 0:
-            import cv2
+        if args.linear:                              # blur the light, then encode once and round
+            frame = img.clamp(0, 1).cpu().numpy().astype(np.float32)
+            if args.post_blur > 0:
+                import cv2
 
-            frame = cv2.GaussianBlur(frame, (0, 0), args.post_blur)
+                frame = cv2.GaussianBlur(frame, (0, 0), args.post_blur)
+            frame = col.to_uint8(col.linear_to_srgb(frame))
+        else:
+            frame = (255 * img.clamp(0, 1).cpu().numpy()).astype(np.uint8)
+            if args.post_blur > 0:
+                import cv2
+
+                frame = cv2.GaussianBlur(frame, (0, 0), args.post_blur)
         imageio.imwrite(out, frame)
         written.append(out)
         if i % 20 == 0:

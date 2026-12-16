@@ -68,7 +68,8 @@ hifi      scripts/05k_render_hifi.py          THE DELIVERABLE: render.timeline g
                                               same man); --stitch joins fragments (tracking.stitch)
                                               so a player keeps one id and texture -- OFF until the
                                               harness says the joins are right; sparse GPU splatter
-                                              at 1920x1080, --resume, mp4 out. Pipeline flags:
+                                              at 1920x1080, --resume, mp4 out; --linear lights and
+                                              blends in linear light (render.colour). Pipeline flags:
                                               --field-texture (the footage field), --helmets (team
                                               shell on the head), --follow --eye-offset 2 -26 10
                                               --fov 50 (dolly on the smoothed centroid, ~16 s/frame;
