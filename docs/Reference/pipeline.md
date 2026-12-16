@@ -65,9 +65,7 @@ hifi      scripts/05k_render_hifi.py          THE DELIVERABLE: render.timeline g
                                               stance, SLERP between posed frames, tilt clamped 35 deg,
                                               view-aware de-duplication: a one-view id within 4 m
                                               along its camera's depth axis of a two-view id is the
-                                              same man); --stitch joins fragments (tracking.stitch)
-                                              so a player keeps one id and texture -- OFF until the
-                                              harness says the joins are right; sparse GPU splatter
+                                              same man); sparse GPU splatter
                                               at 1920x1080, --resume, mp4 out. Pipeline flags:
                                               --field-texture (the footage field), --helmets (team
                                               shell on the head), --follow --eye-offset 2 -26 10

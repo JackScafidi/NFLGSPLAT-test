@@ -137,9 +137,6 @@ def main() -> None:
     ap.add_argument("--helmets", action="store_true",
                     help="head vertices wear the team's helmet colour, inflated 2 cm, with the team's facemask "
                          "on the lower face (render.helmet)")
-    ap.add_argument("--stitch", action="store_true",
-                    help="join the linker's fragments into players (tracking.stitch) so a "
-                         "player keeps one id and one texture across breaks")
     ap.add_argument("--ball", action="store_true",
                     help="draw the football from <play-dir>/ball.json (08y_ball_path.py); the holder's arms carry it "
                          "and the passer throws it (render.carry)")
@@ -203,8 +200,7 @@ def main() -> None:
                                                     for k in ("colour", "log_scale_mult", "opacity_logit")}
 
     tl, tracks, df, frames_all, poses = load_play_timeline(
-        P, model, poses_refit=args.poses_refit, poses_sideline=args.poses_sideline,
-        stitch_ids=args.stitch)
+        P, model, poses_refit=args.poses_refit, poses_sideline=args.poses_sideline)
     if args.gait:
         from nfl_gsplat.render.gait import gait_timeline
 
@@ -421,11 +417,8 @@ def main() -> None:
         # Fitted COLOUR only: the fit's scale and opacity were tuned to blurry
         # 140-px crops and read as translucent bodies at this distance; the
         # colours were the acceptance-tested part.
-        # A stitched player wears the texture fitted to any of its member ids.
-        owner = next((m for m in tl.members.get(s.pid, [s.pid]) if m in fitted),
-                     s.pid if s.pid in fitted else None)
-        team = next((team_of[m] for m in tl.members.get(s.pid, [s.pid]) if m in team_of),
-                    team_of.get(s.pid, ""))
+        owner = s.pid if s.pid in fitted else None
+        team = team_of.get(s.pid, "")
         if export is not None:
             export.setdefault(int(f), []).append([int(s.pid), team, np.round(np.asarray(joints[:22], float), 3).tolist()])
             export_ids[int(s.pid)] = team
