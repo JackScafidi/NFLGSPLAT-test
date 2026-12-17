@@ -18,7 +18,8 @@ On the laptop (2026-12-17): items 2, 3, 4 and 6 are in place and every
 required row of `configs/remote_inputs.yaml` is found; the SMPL-X files pass
 `00b`'s load check, both VPoser checkpoints load with torch, and
 `smplest_x_h.pth.tar` (8,246,417,153 bytes) matches Hugging Face's SHA-256
-`80f8273c…59c6f`. Still missing: the two clips (1) and the PC's environment (7).
+`80f8273c…59c6f`. The PC's environment is ready (7). Still missing: the two
+clips (1).
 
 Downloads that need your login or a licence are marked **you**. Never commit
 any of these files: `data/` and `third_party/` are gitignored.
@@ -90,9 +91,15 @@ the script. The NFL+ licence is for personal viewing.
 
 ## 7. Settings and environment
 
-- [ ] Build the environment ([decision 0016](../Decisions/0016-one-numpy-2-environment.md):
+- [x] Build the environment ([decision 0016](../Decisions/0016-one-numpy-2-environment.md):
   one NumPy 2 environment; the trial at `C:\Users\jacks\venvs\np2trial` is a
-  start).
+  start). On the PC it exists, `C:\nflg\pc.json` names it for both
+  interpreters, and CUDA sees the RTX 2060. SMPLest-X's model code needs
+  `einops` and `timm`, which the trial's import walk missed; added there
+  2026-12-17 (`pip install einops timm==1.0.14`, nothing else upgraded).
+  `pip check` still reports human_body_prior's `loguru` and `transforms3d`
+  and its torch pin: only its `tools.model_loader` needs them, and
+  `pose_prior.py` doesn't use it.
 - [ ] Copy `local.example.yaml` to `local.yaml` and set `python_nflgsplat` and
   `python_smplx` to that environment's `python.exe` (both the same while
   trying one environment).
