@@ -27,6 +27,7 @@ import pandas as pd
 
 from nfl_gsplat.errors import CalibrationError, SetupError
 from nfl_gsplat.utils.geometry import undistort_uv
+from nfl_gsplat.utils.io import atomic_write_text
 
 JOINTS = (5, 6, 11, 12)          # COCO shoulders and hips: on the torso, seen from both sides
 SPEED_MIN_MPS: float = 3.0
@@ -334,7 +335,7 @@ def write_clip_offset(play_dir, offset: int, **extra) -> Path:
     if isinstance(offset, bool) or not isinstance(offset, (int, np.integer)):
         raise TypeError(f"clip offset must be a whole number of frames, got {offset!r}")
     path = Path(play_dir) / OFFSET_FILE
-    path.write_text(json.dumps({"offset": int(offset), **extra}, indent=1))
+    atomic_write_text(path, json.dumps({"offset": int(offset), **extra}, indent=1))
     return path
 
 

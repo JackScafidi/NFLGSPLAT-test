@@ -146,7 +146,7 @@ def main() -> None:
         import torch
 
         a.model_out.parent.mkdir(parents=True, exist_ok=True)
-        torch.save({"state": model[0].state_dict(), "mu": model[1], "sd": model[2], "features": ac.FEATURE_NAMES}, a.model_out)
+        torch.save({"state": model[0].state_dict(), "mu": model[1].tolist(), "sd": model[2].tolist(), "features": ac.FEATURE_NAMES}, a.model_out)
         print(f"saved {a.model_out}")
     D = json.loads(a.joints.read_text())
     roles = json.loads(a.roles.read_text())

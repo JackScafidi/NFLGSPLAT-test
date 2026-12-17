@@ -34,6 +34,7 @@ from nfl_gsplat.pose.fuse_smplx import SMPLXFitConfig, summarize_skipped
 from nfl_gsplat.pose.refit_fused import refit_player, render_blob
 from nfl_gsplat.utils.logging import get_logger
 from nfl_gsplat import settings
+from nfl_gsplat.utils.io import atomic_pickle
 
 _LOG = get_logger(__name__)
 MIN_FRAMES = 4
@@ -110,8 +111,7 @@ def main() -> None:
 
     blob = render_blob(fits, betas_of, stride=stride, appearance_cam=side_cam)
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    with open(args.out, "wb") as fh:
-        pickle.dump(blob, fh)
+    atomic_pickle(blob, args.out)
     print(f"refit {len(fits)} players over {len(blob['frames'])} frames; "
           f"median joint rms {np.median(rms_all):.3f} m; skipped {len(skipped)} "
           f"({', '.join(f'{p}: {w}' for p, w in skipped[:6])}{'...' if len(skipped) > 6 else ''})")

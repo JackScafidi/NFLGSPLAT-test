@@ -82,3 +82,11 @@ def test_relabel_keypoint_tables_does_every_table_present(tmp_path):
         assert (tmp_path / backup).exists() and len(pd.read_parquet(tmp_path / backup)) == 4
     (tmp_path / "keypoints_2d_ft2.parquet").unlink()
     assert [r[0] for r in relabel_keypoint_tables(tmp_path, m, ".pre_fold")] == ["keypoints_2d.parquet"]
+
+
+def test_a_dropped_twin_box_drops_its_pose_record():
+    from nfl_gsplat.tracking.relabel import relabel_pose_cache
+
+    blob = {"frames": {0: {1: "keep", 2: "twin"}}}
+    out, dropped = relabel_pose_cache(blob, {("sideline", 0, 1): 1, ("sideline", 0, 2): -1}, "sideline")
+    assert out["frames"] == {0: {1: "keep"}} and dropped == 1

@@ -24,6 +24,7 @@ import numpy as np
 import pandas as pd
 
 from nfl_gsplat.utils.logging import get_logger
+from nfl_gsplat.utils.io import atomic_parquet
 
 _LOG = get_logger(__name__)
 COCO_JOINTS = 17
@@ -142,11 +143,11 @@ def main() -> None:
     kdf = pd.DataFrame(rows, columns=["frame", "cam", "global_player_id", "joint", "x", "y", "conf"])
     if args.append and Path(out).exists():
         old_df = pd.read_parquet(out)
-        drop = set(int(v) for v in kdf["global_player_id"].unique())
-        kept = old_df[~old_df["global_player_id"].isin(drop)]
+        drop = set(zip(kdf["cam"], kdf["global_player_id"].astype(int)))      # not the other camera's rows
+        kept = old_df[[(c, int(p)) not in drop for c, p in zip(old_df["cam"], old_df["global_player_id"])]]
         kdf = pd.concat([kept, kdf], ignore_index=True)
-        print(f"appended: {len(old_df) - len(kept)} old rows of {len(drop)} ids replaced")
-    kdf.to_parquet(out, index=False)
+        print(f"appended: {len(old_df) - len(kept)} old rows of {len(drop)} (cam, id) pairs replaced")
+    atomic_parquet(kdf, out, index=False)
     print(f"keypoints: {len(kdf) // COCO_JOINTS} person-frames over {kdf.frame.nunique()} frames -> {out} "
           f"({time.time() - t0:.0f} s)")
 

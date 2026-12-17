@@ -1,6 +1,6 @@
 ---
 type: state
-date: 2026-12-11
+date: 2026-12-16
 as-of-work: 2026-09-26 (play 1, v122)
 ---
 
@@ -71,7 +71,16 @@ format, is built and merged (2026-12-02, with [0028](Decisions/0028-play-data-fo
 next is stage 2, before and after: keep the body at each step and write what each moved.
 
 First blocker: play 1's inputs aren't on this PC. They're being downloaded
-again; see [the checklist](Reference/play-1-inputs.md).
+again; see [the checklist](Reference/play-1-inputs.md), which now includes the
+play's `meta.yaml` ([0030](Decisions/0030-one-source-for-game-facts.md), accepted), whose
+`offence:` the owner still fills in. The pipeline reads RED, WHITE, OFFENCE, SEASON and WEEK
+from it and stops when the environment disagrees.
+The [review of 2026-12-15](Findings/pipeline-and-versions/2026-12-15-codebase-review-before-play-1-runs-here.md)
+and [the wider one](Findings/pipeline-and-versions/2026-12-16-wider-review-and-fixes.md)
+list what to watch on that run. The swarm PRs are merged (2026-12-16, in
+[the verdicts'](Findings/pipeline-and-versions/2026-12-16-second-look-at-the-swarm-pr-review.md)
+order) except #29 and #63, which wait for their play-1 checks; until the stages move to the
+runner, re-run with `--fresh` whenever an early stage re-runs.
 
 ## Older open items
 

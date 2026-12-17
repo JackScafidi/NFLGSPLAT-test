@@ -18,6 +18,7 @@ from nfl_gsplat.paths import PlayDir
 from nfl_gsplat.tracking.detect_track import (
     TrackingConfig, detect_and_track, detect_only, empty_tracks,
 )
+from nfl_gsplat.utils.io import atomic_parquet
 
 
 def main():
@@ -50,7 +51,7 @@ def main():
         dfs.append(fn(video, cam, cfg))
         print(f"{cam}: {len(dfs[-1])} detections")
     df = pd.concat(dfs, ignore_index=True) if dfs else empty_tracks()
-    df.to_parquet(pd_.tracks, index=False)
+    atomic_parquet(df, pd_.tracks, index=False)
     print(f"wrote {len(df)} detections -> {pd_.tracks}")
 
 

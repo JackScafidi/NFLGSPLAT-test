@@ -46,6 +46,7 @@ from nfl_gsplat.pose.fuse_smplx import SMPLXFitConfig, _pack_params, summarize_s
 from nfl_gsplat.render.play_timeline import ankle_ground, ground_positions
 from nfl_gsplat import settings
 from nfl_gsplat.utils.geometry import undistort_uv
+from nfl_gsplat.utils.io import atomic_pickle
 
 FPS = 59.94
 # Inside a player's fused span (frames the triangulation dropped) the one-view
@@ -894,10 +895,9 @@ def main() -> None:
     out = args.out or (args.refit or P / "poses_refit.json")
     in_place = Path(out).resolve() == (P / "poses_refit.json").resolve()
     if in_place and refit_path.exists() and refit_path.resolve() != fused_backup.resolve():
-        pickle.dump(blob, open(fused_backup, "wb"))            # the play dir's own flow: keep its base for a re-run
+        atomic_pickle(blob, fused_backup)            # the play dir's own flow: keep its base for a re-run
         print(f"kept the fused-only cache as {fused_backup.name}")
-    with open(out, "wb") as fh:
-        pickle.dump(merged, fh)
+    atomic_pickle(merged, out)
     print(f"wrote {out}: {added} one-view records added over {len(merged['frames'])} frames")
 
 

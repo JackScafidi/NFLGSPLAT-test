@@ -35,6 +35,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from nfl_gsplat.errors import SetupError  # noqa: E402
 from nfl_gsplat.render.play_timeline import clip_offset  # noqa: E402
 from nfl_gsplat.tracking.relabel import backup_path  # noqa: E402
+from nfl_gsplat.utils.io import atomic_pickle
 
 CACHES = ("poses_refit.json", "poses_sideline.json")
 
@@ -148,7 +149,7 @@ def main() -> None:
         if args.apply and (moved or removed):
             b = backup_path(fp, ".pre08v")             # never overwrites an earlier pass's backup
             shutil.copy2(fp, b)
-            pickle.dump(d, open(fp, "wb"))
+            atomic_pickle(d, fp)
             print(f"    wrote {fp} (backup {b.name})")
     if not args.apply:
         print("dry run. Re-run with --apply.")

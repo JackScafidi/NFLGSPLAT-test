@@ -167,7 +167,7 @@ HARD_RULES = [
     "Never commit NFL footage, frames or diagnostic images. Pasted images go to `docs/_attachments/`, which is gitignored.",
     "Never print or commit secrets: the Roboflow key, the NFL login and the Kaggle token.",
     "Everything runs locally on this PC (RTX 2060, 12 GB). No PACE, no SLURM.",
-    "Commit or push only when the owner asks.",
+    "Commit/push via PR unasked; merge/force-push only when asked.",
     "Don't run `pip install -e .` in the two pipeline environments (`nflgsplat`, NumPy 2; `smplx312`, NumPy 1.26). "
     "The project pins NumPy below 2.",
     "Fail loudly with a pointer to the fix; no silent fallbacks.",

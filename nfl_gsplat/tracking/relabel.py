@@ -18,6 +18,7 @@ import numpy as np
 import pandas as pd
 
 from nfl_gsplat.errors import SetupError
+from nfl_gsplat.utils.io import atomic_parquet
 
 BOX_COLS = ("bbox_x1", "bbox_y1", "bbox_x2", "bbox_y2")
 
@@ -161,7 +162,7 @@ def relabel_keypoint_tables(play_dir, mapping: dict, suffix: str, *, names: tupl
         kout, kdrop = relabel_keypoints(kdf, mapping)
         b = backup_path(p, suffix)
         shutil.copy2(p, b)
-        kout.to_parquet(p, index=False)
+        atomic_parquet(kout, p, index=False)
         out.append((name, len(kout), kdrop, changed, b.name))
     return out
 
@@ -175,7 +176,7 @@ def relabel_pose_cache(blob: dict, mapping: dict, cam: str):
         new: dict = {}
         for pid, rec in recs.items():
             nid = mapping.get((cam, int(f), int(pid)))
-            if nid is None or nid in new:
+            if nid is None or nid < 0 or nid in new:      # -1: the twin box merge_map dropped
                 dropped += 1
                 continue
             new[nid] = rec
@@ -188,5 +189,5 @@ def relabel_pose_cache(blob: dict, mapping: dict, cam: str):
 
 def assert_numpy1_for_pickles():
     if int(np.__version__.split(".")[0]) >= 2:
-        raise SetupError("pose caches are numpy-1 pickles; relabel them under C:\\venvs\\smplx312 (numpy 1), "
+        raise SetupError("pose caches are numpy-1 pickles; relabel them with the `python_smplx` interpreter (numpy 1), "
                          f"not numpy {np.__version__}")

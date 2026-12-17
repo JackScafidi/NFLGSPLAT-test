@@ -41,7 +41,6 @@ Pure numpy + OpenCV; runs on the CPU from the 05k export and the 05w cache.
 from __future__ import annotations
 
 import json
-import os
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -50,6 +49,7 @@ import pandas as pd
 
 from nfl_gsplat.render import raster as rs
 from nfl_gsplat.segment.person_masks import NO_OWNER, UNCERTAIN, FrameMasks
+from nfl_gsplat.utils.io import atomic_npz
 
 EXPORT_VERSION: int = 1
 WINDOW_PAD_PX: int = 8
@@ -155,15 +155,13 @@ class SilhouetteExport:
                 offsets.append(offsets[-1] + a.size)
         path = self.path(cam, cam_frame)
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(path.stem + ".tmp.npz")
-        np.savez_compressed(
-            tmp, pid=np.asarray(pids, np.int64),
+        atomic_npz(
+            path, compressed=True, pid=np.asarray(pids, np.int64),
             origin=np.asarray([[bodies[p].x0, bodies[p].y0] for p in pids], np.int32).reshape(-1, 2),
             size=np.asarray([bodies[p].visible.shape for p in pids], np.int32).reshape(-1, 2),
             bits=np.packbits(np.concatenate(chunks)) if chunks else np.zeros(0, np.uint8),
             offsets=np.asarray(offsets, np.int64), shape=np.asarray(shape, np.int32),
             frame=np.asarray(int(frame)), version=np.asarray(EXPORT_VERSION))
-        os.replace(tmp, path)
         self.index["frames"].setdefault(str(cam), {})[str(int(cam_frame))] = int(frame)
         return path
 

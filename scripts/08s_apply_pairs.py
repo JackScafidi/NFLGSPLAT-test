@@ -46,6 +46,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from nfl_gsplat.pose.clip_frames import other_camera_frame  # noqa: E402
 from nfl_gsplat.tracking.relabel import cached_ids, fresh_id, keypoint_tables  # noqa: E402
+from nfl_gsplat.utils.io import atomic_parquet  # noqa: E402
 
 
 class ApplyError(RuntimeError):
@@ -176,9 +177,9 @@ def main() -> None:
                   f"rows moved to the unused id {spare}, where they stay as an unpaired {other} track")
         moved_t += relabel(tdf, other, own, oid, lo=lo, hi=hi)
         moved_k += relabel_keys(other, own, oid, lo, hi)
-    tdf.to_parquet(tracks_path, index=False)
+    atomic_parquet(tdf, tracks_path, index=False)
     for kp, k in kdfs.items():
-        k.to_parquet(kp, index=False)
+        atomic_parquet(k, kp, index=False)
     print(f"moved {moved_t} track rows and {moved_k} keypoint rows onto {len(rows)} {cam} ids")
     for r in rows:
         own = int(r["own_id"])

@@ -95,3 +95,12 @@ def test_run_kalman_returns_velocity_when_requested():
     assert vis.sum() >= 5
     mean_v = vel[vis][-1]
     assert mean_v[0] > abs(mean_v[1]) and mean_v[0] > abs(mean_v[2])
+
+
+def test_the_laces_of_a_flying_ball_are_on_top():
+    from nfl_gsplat.render.ball import LACE, ball_mesh
+
+    for v in ((1.0, 0.0, 0.0), (0.0, -1.0, 0.3)):
+        verts, _, colours = ball_mesh((0.0, 0.0, 0.0), v)
+        lace = (colours == LACE).all(axis=1)
+        assert lace.any() and (verts[lace, 2] > 0).all()

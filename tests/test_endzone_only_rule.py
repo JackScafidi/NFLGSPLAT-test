@@ -508,3 +508,31 @@ def test_hole_chain_skips_a_point_off_the_chain_and_bounds_the_step_across_the_c
     on = hold_holes(ground, side, hold_m=0.8, max_hole=17, reach=8, vel_frames=4, chain_step_m=0.6, chain_gap=5,
                     chain_skip=True, chain_across_m=0.2, chain_speed_m=0.17, cam_xy=(100.0, 0.0))
     assert all(7 in on[0][f] for f in range(121, 135)) and 7 not in base[0][130]
+
+
+def test_a_frame_outside_the_sideline_track_is_not_inside_its_image():
+    """The endzone clip can start before the sideline's and end after it."""
+    from types import SimpleNamespace
+
+    import numpy as np
+
+    track = SimpleNamespace(conf=np.ones(5), K=np.tile(np.eye(3), (5, 1, 1)), R=np.tile(np.eye(3), (5, 1, 1)),
+                            t=np.tile(np.array([0.0, 0.0, 10.0]), (5, 1)), width=100, height=100)
+    df = _df([(f, "endzone", 1) for f in (-1, 5, 6)])
+    ground = {f: {1: np.array([300.0, 300.0])} for f in (-1, 5, 6)}
+    assert endzone_only_ids(df, {}, ground=ground, sideline=track) == set()
+
+
+def test_the_pre_snap_hold_looks_into_the_span_when_the_join_frame_has_no_sideline_point():
+    import numpy as np
+
+    from nfl_gsplat.render.endzone_only_rule import beyond_sideline_span
+
+    df = pd.DataFrame([{"cam": "sideline", "track_id": 1, "global_player_id": 1, "frame": f} for f in range(40, 61)]
+                      + [{"cam": "endzone", "track_id": 1, "global_player_id": 1, "frame": f} for f in range(0, 61)])
+    ground = {f: {1: np.array([2.4 - 2.1 * (f - 10) / 29.0, 0.0]) if f < 40 else np.array([0.0, 0.0])}
+              for f in range(10, 61)}
+    side_ground = {f: {1: np.array([0.0, 0.0])} for f in range(41, 61)}          # no point at frame 40
+    _, dropped = beyond_sideline_span(ground, df, None, gap=30, side_ground=side_ground, hold_m=0.8, snap=45)
+    assert dropped == len([f for f in range(10, 40) if 2.4 - 2.1 * (f - 10) / 29.0 > 0.8])
+

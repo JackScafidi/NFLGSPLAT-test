@@ -52,7 +52,7 @@ def ball_mesh(xyz, v, *, length_m: float = LENGTH_M, width_m: float = WIDTH_M):
     axis = axis / n if n > 1e-6 else np.array([1.0, 0.0, 0.0])
     # a frame with the long axis first
     up = np.array([0.0, 0.0, 1.0]) if abs(axis[2]) < 0.9 else np.array([1.0, 0.0, 0.0])
-    b = np.cross(axis, up); b /= np.linalg.norm(b)
+    b = np.cross(up, axis); b /= np.linalg.norm(b)      # so c = axis x b points up
     c = np.cross(axis, b)
     local = sv * np.array([length_m / 2, width_m / 2, width_m / 2])
     verts = np.asarray(xyz, float) + local[:, 0:1] * axis + local[:, 1:2] * b + local[:, 2:3] * c

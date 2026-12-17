@@ -60,3 +60,13 @@ def test_only_the_earliest_cut_per_id_is_kept():
              **_still(range(105, 150), (10.0, 0.0))}}
     plan = cuts.plan_cuts(S, {})
     assert [(p, f) for p, f, _k, _d in plan] == [(7, 49)]
+
+
+def test_team_from_kit_returns_the_given_teams_not_a_fixed_pair():
+    import pandas as pd
+
+    coloured = pd.DataFrame({"kit_margin": [0.5, 0.4, 0.6, 0.7, -0.1]})
+    white = pd.DataFrame({"kit_margin": [-0.5, -0.4, -0.6, -0.7, 0.1]})
+    assert cuts.team_from_kit(coloured, "PHI", "DAL") == "PHI"
+    assert cuts.team_from_kit(white, "PHI", "DAL") == "DAL"
+    assert cuts.team_from_kit(coloured.head(3), "PHI", "DAL") is None

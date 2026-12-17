@@ -15,6 +15,8 @@ from pathlib import Path
 
 import typer
 
+from nfl_gsplat import settings
+
 app = typer.Typer(add_completion=False, help=__doc__)
 
 
@@ -31,7 +33,7 @@ def main(
     play_dir: Path = typer.Option(..., "--play-dir"),
     frame: int = typer.Option(0, "--frame"),
     cam: str = typer.Option("sideline", "--cam"),
-    out_dir: Path = typer.Option(Path("/tmp"), "--out-dir"),
+    out_dir: Path = typer.Option(None, "--out-dir", help="default: the diag_dir setting"),
     mask: bool = typer.Option(False, "--mask/--no-mask", help="YOLO-mask players before detection"),
     yolo_weights: str = typer.Option("data/body_models/yolov8x.pt", "--yolo-weights"),
     ref_x: float = typer.Option(None, "--ref-x", help="hint: image-x of an identifiable yard line"),
@@ -55,7 +57,7 @@ def main(
     if not okk:
         raise SystemExit(f"could not read frame {frame} from {video}")
 
-    out_dir = Path(out_dir)
+    out_dir = Path(out_dir or settings.get().diag_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     cfg = FieldDetectConfig()
     tag = f"{cam}_f{int(frame):05d}"

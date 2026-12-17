@@ -55,6 +55,7 @@ from nfl_gsplat.calibration.joint_views import match_count
 from nfl_gsplat.calibration.player_scale import implied_heights
 from nfl_gsplat.errors import CalibrationError
 from nfl_gsplat import settings
+from nfl_gsplat.utils.io import atomic_npz
 
 EXPECTED_PLAYER_M = 1.85
 FIELD_HALF_X_M = 56.0
@@ -540,7 +541,7 @@ def main() -> None:
     args.out.parent.mkdir(parents=True, exist_ok=True)
     fs = sorted(cams_s)
     fe = sorted(cams_e)
-    np.savez(args.out,
+    atomic_npz(args.out,
              side_frames=np.array(fs),
              side_K=np.array([cams_s[f][0] for f in fs]),
              side_R=np.array([cams_s[f][1] for f in fs]),

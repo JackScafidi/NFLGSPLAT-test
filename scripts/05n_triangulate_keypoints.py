@@ -32,7 +32,6 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
-import pickle
 import sys
 import time
 from pathlib import Path
@@ -43,6 +42,7 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from nfl_gsplat.calibration.cameras_io import load_camera_track  # noqa: E402
 from nfl_gsplat.pose.triangulate import TriangulationConfig, triangulate_joints_two_view  # noqa: E402
+from nfl_gsplat.utils.io import atomic_pickle  # noqa: E402
 from nfl_gsplat.utils.logging import get_logger  # noqa: E402
 
 _LOG = get_logger(__name__)
@@ -246,8 +246,7 @@ def main() -> None:
             "source": "05n keypoints triangulation"}
     if args.weighted_dlt:
         blob["triangulation"] = "weighted"
-    with open(out, "wb") as fh:
-        pickle.dump(blob, fh)
+    atomic_pickle(blob, out)
     med = float(np.median([s["reproj_px_median"] for s in stats.values()])) if stats else float("nan")
     # 8 of the 22 SMPL-X body joints (spine x3, collars x2, feet x2, and the
     # head only through the face) have no COCO keypoint, so the raw share

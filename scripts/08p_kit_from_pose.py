@@ -28,6 +28,7 @@ import pandas as pd
 from nfl_gsplat.identity.team_color import KitSplitError, saturation_split
 from nfl_gsplat.identity.torso_colours import detection_colours
 from nfl_gsplat.tracking.kits import KIT_MARGIN
+from nfl_gsplat.utils.io import atomic_parquet
 
 MIN_CONF = 0.3
 KEY = ["cam", "frame", "bbox_x1", "bbox_y1", "bbox_x2", "bbox_y2"]
@@ -58,7 +59,8 @@ def main() -> None:
     new_margin = {}
     for cam in sorted(src["cam"].unique()):
         view = src[src["cam"] == cam].reset_index(drop=True)
-        sat = detection_colours(view, P / f"{cam}.mp4", max_per_frame=512,
+        by_body = view.assign(track_id=view["global_player_id"])     # the keypoints' own key
+        sat = detection_colours(by_body, P / f"{cam}.mp4", max_per_frame=512,
                                 joints_by=joints_by_box(kdf, str(cam)))[:, 1]
         ok = np.isfinite(sat)
         try:
@@ -95,7 +97,7 @@ def main() -> None:
         if not backup.exists():
             shutil.copy(path, backup)
         t["kit_margin"] = vals
-        t.to_parquet(path, index=False)
+        atomic_parquet(t, path, index=False)
         print(f"{name}: {hit}/{len(t)} rows given a pose kit margin (the rest unknown); kept {backup.name}")
 
 

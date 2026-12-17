@@ -35,6 +35,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from nfl_gsplat.calibration.cameras_io import load_camera_track  # noqa: E402
 from nfl_gsplat.utils.geometry import triangulate_two_views, undistort_uv  # noqa: E402
+from nfl_gsplat.utils.io import atomic_pickle  # noqa: E402
 
 # SMPLest-X joints_name[:25], the body block of its 137 layout.
 SMPLESTX_BODY = ("Pelvis", "L_Hip", "R_Hip", "L_Knee", "R_Knee", "L_Ankle", "R_Ankle", "Neck",
@@ -213,9 +214,9 @@ def main() -> None:
         f = np.median(v["fused"]) if v["fused"] else np.nan
         print(f"  {k:12s} triangulated {t:.3f}   fused {f:.3f}   ({len(v['tri'])}/{len(v['fused'])} players)")
     if args.out:
-        pickle.dump({"cam": "triangulated", "world": True, "frames_by_pid": tri_blob,
-                     "joint_order": "smplx_body22", "missing": [3, 6, 9, 13, 14]},
-                    open(args.out, "wb"))
+        atomic_pickle({"cam": "triangulated", "world": True, "frames_by_pid": tri_blob,
+                       "joint_order": "smplx_body22", "missing": [3, 6, 9, 13, 14]},
+                      args.out)
         print(f"wrote {args.out}")
 
 

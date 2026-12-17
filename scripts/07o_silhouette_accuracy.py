@@ -30,6 +30,7 @@ from nfl_gsplat.errors import SetupError
 from nfl_gsplat.eval import silhouette as sil
 from nfl_gsplat.render.play_timeline import play_end, play_snap
 from nfl_gsplat.segment.person_masks import MaskCache
+from nfl_gsplat.utils.io import atomic_parquet
 
 
 def _fmt(d: dict, key: str = "p50") -> str:
@@ -85,7 +86,7 @@ def main(argv=None) -> int:
     name = f"{P.name}{'_' + args.tag if args.tag else ''}_silhouette"
     out = args.out or Path(settings.get().diag_dir) / name
     out.mkdir(parents=True, exist_ok=True)
-    df.to_parquet(out / "silhouette.parquet", index=False)
+    atomic_parquet(df, out / "silhouette.parquet", index=False)
     (out / "silhouette.json").write_text(json.dumps(summary, indent=1), encoding="utf-8")
     if args.into is not None:
         doc = json.loads(args.into.read_text(encoding="utf-8"))

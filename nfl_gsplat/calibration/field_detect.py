@@ -44,7 +44,7 @@ def _white_mask(img_bgr: np.ndarray, cfg: FieldDetectConfig) -> np.ndarray:
 
 
 def _zero_boxes(mask: np.ndarray, player_boxes) -> np.ndarray:
-    if not player_boxes:
+    if player_boxes is None or len(player_boxes) == 0:   # an (N, 4) array has no truth value
         return mask
     out = mask.copy()
     for x1, y1, x2, y2 in player_boxes:

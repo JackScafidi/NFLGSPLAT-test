@@ -19,6 +19,7 @@ import pandas as pd
 
 from nfl_gsplat.errors import SetupError
 from nfl_gsplat.utils.logging import get_logger
+from nfl_gsplat.utils.io import atomic_parquet
 
 _LOG = get_logger(__name__)
 
@@ -133,6 +134,8 @@ def _lazy_ocr_engine(use_gpu: bool, backend: str = "auto"):
 def _read_frame(video: Path | str, frame_idx: int) -> np.ndarray | None:
     cap = cv2.VideoCapture(str(video))
     try:
+        if not cap.isOpened():                   # else every crop is skipped and OCR reads nothing
+            raise SetupError(f"jersey OCR cannot open the clip {video}: copy it into the play-dir")
         cap.set(cv2.CAP_PROP_POS_FRAMES, int(frame_idx))
         ok, img = cap.read()
         return img if ok else None
@@ -272,7 +275,7 @@ def _main() -> None:  # pragma: no cover - thin CLI wiring, exercised on PACE
         df = pd.read_parquet(pdir.tracks)
         video_paths = {cam: pdir.video(cam) for cam in pdir.cameras}
         out = vote_jersey_numbers(df, video_paths, JerseyOCRConfig(use_gpu=True))
-        out.to_parquet(pdir.tracks, index=False)
+        atomic_parquet(out, pdir.tracks, index=False)
 
     app()
 

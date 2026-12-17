@@ -28,6 +28,7 @@ import typer
 
 from nfl_gsplat.errors import SetupError
 from nfl_gsplat.utils.logging import get_logger
+from nfl_gsplat.utils.io import atomic_parquet
 
 _LOG = get_logger(__name__)
 app = typer.Typer(add_completion=False, help=__doc__)
@@ -70,7 +71,7 @@ def main(
             if c in norm.columns]
     norm = norm[keep].dropna(subset=["team", "jersey_number"]).drop_duplicates()
     roster_path = out_dir / "rosters.parquet"
-    norm.to_parquet(roster_path, index=False)
+    atomic_parquet(norm, roster_path, index=False)
     _LOG.info(f"wrote {len(norm)} roster rows → {roster_path}")
 
     # --- participation (optional) ------------------------------------------
@@ -86,7 +87,7 @@ def main(
         _LOG.warning("participation schema unrecognized; rosters-only candidates.")
         return
     part_path = out_dir / "participation.parquet"
-    rows.to_parquet(part_path, index=False)
+    atomic_parquet(rows, part_path, index=False)
     _LOG.info(f"wrote {len(rows)} participation rows → {part_path}")
 
 

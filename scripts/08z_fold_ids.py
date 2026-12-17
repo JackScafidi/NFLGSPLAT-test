@@ -34,6 +34,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from nfl_gsplat.errors import SetupError  # noqa: E402
 from nfl_gsplat.tracking.fold import carry_roles, fold_ids, keypoint_map  # noqa: E402
 from nfl_gsplat.tracking.relabel import assert_numpy1_for_pickles, backup_path, relabel_keypoint_tables  # noqa: E402
+from nfl_gsplat.utils.io import atomic_parquet, atomic_pickle
 
 
 def main() -> None:
@@ -67,7 +68,7 @@ def main() -> None:
         return
     tb = backup_path(P / "tracks.parquet", ".pre_fold")
     shutil.copy2(P / "tracks.parquet", tb)
-    out.to_parquet(P / "tracks.parquet", index=False)
+    atomic_parquet(out, P / "tracks.parquet", index=False)
     print(f"wrote tracks.parquet (backup {tb.name})")
     for name, n_rows_k, kdrop, n_changed, kb in relabel_keypoint_tables(P, keypoint_map(df, out), ".pre_fold"):
         print(f"{name}: {n_rows_k} rows written, {kdrop} dropped, {n_changed} relabelled (backup {kb})")
@@ -89,7 +90,7 @@ def main() -> None:
             for k in (pid, str(pid)):
                 if k in d:
                     print(f"identity: {key}[{pid}] = {d.pop(k)} removed")
-    pickle.dump(blob, open(ip, "wb"))
+    atomic_pickle(blob, ip)
     print(f"wrote identity_resolved.pkl (backup {ib.name}); id {args.keep} = {blob['merged'].get(args.keep)}")
 
 

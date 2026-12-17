@@ -41,6 +41,7 @@ from nfl_gsplat.pose.fuse_smplx import summarize_skipped
 from nfl_gsplat.pose.keypoint_filter import reject_outliers
 from nfl_gsplat.render.play_timeline import ankle_ground, clip_offset, ground_positions
 from nfl_gsplat import settings
+from nfl_gsplat.utils.io import atomic_pickle
 
 _spec = importlib.util.spec_from_file_location("refit_mono_05p", Path(__file__).with_name("05p_refit_mono.py"))
 _p05 = importlib.util.module_from_spec(_spec)
@@ -221,7 +222,7 @@ def main() -> None:
           f"on a merged box, {n_wide_kept} wide boxes kept by the {args.merged_rule} rule); {n_rej} keypoint outliers "
           f"rejected")
     if not jobs:
-        raise SystemExit("nothing to fit")
+        print("nothing to fit")                                # not a failure: the pipeline goes on to render
     if args.workers > 1 and len(jobs) > 1:
         with Pool(args.workers) as pool:
             results = pool.map(_p05._fit_job, jobs, chunksize=1)
@@ -244,8 +245,7 @@ def main() -> None:
             if ok and r is not None and int(pid) not in blob["frames"].get(int(f), {}):
                 r["no_place"] = True
     out = args.out or P / "poses_refit_ez.json"
-    with open(out, "wb") as fh:
-        pickle.dump(merged, fh)
+    atomic_pickle(merged, out)
     print(f"wrote {out}: {added} endzone one-view records added; the per-frame fit {summarize_skipped(fit_skipped)}")
 
 

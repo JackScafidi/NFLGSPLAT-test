@@ -272,7 +272,9 @@ def cam_tracks_from_frame(df, cams, *, kit_margin: float = 0.4, min_number_votes
             continue
         if smooth > 1 and len(fr) >= smooth:
             ker = np.ones(smooth) / smooth
-            pts = np.column_stack([np.convolve(pts[:, k], ker, mode="same") for k in range(2)])
+            # edge padding: "same" averages the ends with zeros and drags them toward the field's centre
+            half = (smooth // 2, (smooth - 1) // 2)
+            pts = np.column_stack([np.convolve(np.pad(pts[:, k], half, mode="edge"), ker, mode="valid") for k in range(2)])
         # The kit of a TRACK is the side its median box sits on, not a vote among the boxes that
         # clear a threshold. The threshold (|margin| >= 0.4, i.e. 80 % of the way from the split
         # to a cluster centre) left a third of play 1's tracks with no kit at all, and an unknown

@@ -52,6 +52,7 @@ from pathlib import Path
 import numpy as np
 
 from nfl_gsplat.field.procedural_field import texture_extent
+from nfl_gsplat.utils.io import atomic_npz
 from nfl_gsplat.utils.logging import get_logger
 
 _LOG = get_logger(__name__)
@@ -889,7 +890,7 @@ def save_texture(path: Path | str, texture, count, *, res_m: float, filled=None,
     for k, v in (extras or {}).items():
         if v is not None:
             arrays[k] = np.asarray(v)
-    np.savez_compressed(path, **arrays)
+    atomic_npz(path, compressed=True, **arrays)
     return path
 
 

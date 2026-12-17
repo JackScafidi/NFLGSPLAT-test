@@ -46,6 +46,7 @@ from nfl_gsplat.calibration.cameras_io import (load_camera_track,
 from nfl_gsplat.errors import CalibrationError
 from nfl_gsplat.field import yard_numbers as yn
 from nfl_gsplat.utils.logging import get_logger
+from nfl_gsplat.utils.io import atomic_write_text
 
 _LOG = get_logger(__name__)
 EXPECTED_HEIGHT_M = 1.85
@@ -295,7 +296,7 @@ def main() -> None:
             "residual_m": row_fit.residual_m, "by_ruler": row_fit.by_ruler,
             "rulers_agree": agree, "sound": sound},
            "height_before_m": h_before, "frames": frames}
-    (args.play_dir / "field_offset.json").write_text(json.dumps(out, indent=2))
+    atomic_write_text(args.play_dir / "field_offset.json", json.dumps(out, indent=2))
     if not args.apply:
         print("written field_offset.json; --apply to rewrite cameras.npz")
         return
@@ -327,7 +328,7 @@ def main() -> None:
             moved.conf[:] = 0.0
         tracks[name] = moved
     out["endzone_stale"] = bool(rows_applied)
-    (args.play_dir / "field_offset.json").write_text(json.dumps(out, indent=2))
+    atomic_write_text(args.play_dir / "field_offset.json", json.dumps(out, indent=2))
     write_camera_track(args.play_dir / "cameras.npz", tracks, fps=fps)
     others = [c for c in tracks if c != args.cam]
     print(f"cameras.npz rewritten: shift applied to {', '.join(tracks)} (original in "

@@ -37,6 +37,7 @@ def main() -> None:
     df = pd.read_parquet(P / "tracks.parquet")
     tracks = load_camera_track(str(P / "cameras.npz"))
     off = clip_offset(P)
+    df.loc[df["cam"] == "endzone", "frame"] -= off          # onto the timeline's clock
     lo, hi = a.frames
     sel = df[df["frame"].between(lo, hi) & df["global_player_id"].isin(a.ids)]
     cams = ["sideline", "endzone"] if a.cam == "both" else [a.cam]

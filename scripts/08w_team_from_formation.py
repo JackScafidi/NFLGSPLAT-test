@@ -37,6 +37,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from nfl_gsplat.calibration.cameras_io import load_camera_track  # noqa: E402
 from nfl_gsplat.errors import SetupError  # noqa: E402
 from nfl_gsplat.render.play_timeline import ground_positions  # noqa: E402
+from nfl_gsplat.utils.io import atomic_pickle
 
 PRE_FRAMES = 120
 
@@ -77,8 +78,8 @@ def plan(ground: dict, kit_share: dict, team_of: dict, los: dict, *, depth_m: fl
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--play-dir", required=True, type=Path)
-    ap.add_argument("--offence", default="KC", help="the team with the ball (its side of the LOS is the offence's)")
-    ap.add_argument("--defence", default="BAL")
+    ap.add_argument("--offence", required=True, help="the team with the ball (its side of the LOS is the offence's)")
+    ap.add_argument("--defence", required=True)
     ap.add_argument("--depth", type=float, default=0.5, help="metres on the offence's side of the LOS (no defender may stand there before the snap)")
     ap.add_argument("--min-frames", type=int, default=15)
     ap.add_argument("--weak", type=float, default=0.3, help="a positive share within this of 0.5 is a weak vote")
@@ -117,7 +118,7 @@ def main() -> None:
         for pid, *_ in cands:
             merged[pid] = dataclasses.replace(merged[pid], team=args.offence)
         blob["merged"] = merged
-        pickle.dump(blob, open(ip, "wb"))
+        atomic_pickle(blob, ip)
     print(f"wrote {ip} (backup .pre08w); {len(cands)} ids re-teamed")
 
 
