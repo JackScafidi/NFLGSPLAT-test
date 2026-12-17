@@ -449,11 +449,13 @@ def main(argv=None) -> None:
             raise SystemExit(f"no rendered frame is inside the {args.view_camera} clip")
 
     def broadcast_view(f):
-        """``(K, R, t)`` of the broadcast camera at timeline frame ``f`` (see broadcast_camera)."""
+        """``(K, R, t, dist)`` of the broadcast camera at timeline frame ``f`` (see broadcast_camera). ``dist`` is its
+        lens at that frame (None for a pinhole track): the render lands in the film's own geometry. A radial k1 is in
+        normalised coordinates, so scaling K to --width/--height leaves it unchanged."""
         nonlocal stale_views
         K, R, t, g = broadcast_camera(view_track, f, view_offset, args.width, args.height)
         stale_views += int(g != int(f) + view_offset)
-        return K, R, t
+        return K, R, t, view_track.distortion(g)
 
     path = None
     if args.follow:
@@ -717,17 +719,22 @@ def main(argv=None) -> None:
         dynamic = frame_bodies(states, f) + ([ball_batch(f)] if f in ball else [])
         if path is not None and f in path:
             R_v, t_v = look_at(*path[f])
+        dist_v = None                             # a virtual camera is a pinhole
         if view_track is not None:
-            K_v, R_v, t_v = broadcast_view(f)
+            K_v, R_v, t_v, dist_v = broadcast_view(f)
         with torch.no_grad():
             if args.sky:
                 from nfl_gsplat.render import sky as _sky
 
-                cam = tuple(np.asarray(m, float).tobytes() for m in (K_v, R_v, t_v))
+                if dist_v is not None and (args.shadows or ground_tex is not None):
+                    raise SystemExit("the broadcast camera has a lens (cameras.npz <cam>_lens or lens.json), and "
+                                     "--shadows and --field-mode texture draw through a pinhole: drop them, or delete "
+                                     "lens.json for pinhole cameras.")
+                cam = tuple(np.asarray(m, float).tobytes() for m in (K_v, R_v, t_v)) + (dist_v,)
                 if cam not in backdrop:
                     backdrop.clear()
                     sky_rgb = _sky.backdrop(np.asarray(K_v, float), np.asarray(R_v, float), np.asarray(t_v, float),
-                                            args.width, args.height, **sky_kw)
+                                            args.width, args.height, dist=dist_v, **sky_kw)
                     backdrop[cam] = torch.from_numpy(col.srgb_to_linear(sky_rgb) if args.linear else sky_rgb).to(args.device)
                 bg = backdrop[cam]
             else:
@@ -741,10 +748,10 @@ def main(argv=None) -> None:
                 gs = _shadow.shadow_map([(v_, f_) for v_, f_, _a in casters],
                                         ankles=[a for _v, _f, a in casters if a is not None], **shadow_kw)
                 ground = _shadow.shade_image(ground, gs, K_v, R_v, t_v)
-                img = (body_renderer.render(dynamic, K_v, R_v, t_v, args.width, args.height, background=ground)
+                img = (body_renderer.render(dynamic, K_v, R_v, t_v, args.width, args.height, background=ground, dist=dist_v)
                        if any(b is not None and b.num_gaussians for b in dynamic) else ground)
             else:
-                img = renderer.render(dynamic, K_v, R_v, t_v, args.width, args.height, background=bg)
+                img = renderer.render(dynamic, K_v, R_v, t_v, args.width, args.height, background=bg, dist=dist_v)
         if args.linear:                              # blur the light, then encode once and round
             frame = img.clamp(0, 1).cpu().numpy().astype(np.float32)
             if args.post_blur > 0:

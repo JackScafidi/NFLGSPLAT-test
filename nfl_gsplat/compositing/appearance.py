@@ -47,10 +47,18 @@ VIS_MARGIN_PX: int = 2
 VIS_TOL_M: float = 0.02
 
 
-def project(vertices, K, R, t):
-    """``(uv [V, 2], depth [V])`` of world points in a camera."""
+def project(vertices, K, R, t, dist=None):
+    """``(uv [V, 2], depth [V])`` of world points in a camera. With ``dist = (k1, k2)``
+    (CameraTrack.distortion) ``uv`` is the film pixel the lens records, NaN past its
+    fold-over radius; None is the pinhole."""
     cam = np.asarray(vertices, np.float64) @ np.asarray(R, np.float64).T + np.asarray(t, np.float64)
     z = cam[:, 2]
+    if dist is not None and (float(dist[0]) != 0.0 or float(dist[1]) != 0.0):
+        from nfl_gsplat.utils.lens import distort_normalized
+
+        with np.errstate(invalid="ignore", divide="ignore"):
+            xy = distort_normalized(cam[:, :2] / z[:, None], float(dist[0]), float(dist[1]))
+        return np.column_stack([K[0, 0] * xy[:, 0] + K[0, 2], K[1, 1] * xy[:, 1] + K[1, 2]]), z
     with np.errstate(invalid="ignore", divide="ignore"):
         u = K[0, 0] * cam[:, 0] / z + K[0, 2]
         v = K[1, 1] * cam[:, 1] / z + K[1, 2]
@@ -81,7 +89,7 @@ def sample_bilinear(image, uv):
 
 def vertex_colours_from_view(vertices, faces, K, R, t, image_rgb, *,
                              min_facing: float = MIN_FACING, visibility: bool = False,
-                             occluders=None, owner_mask=None, tol_m: float = VIS_TOL_M):
+                             occluders=None, owner_mask=None, tol_m: float = VIS_TOL_M, dist=None):
     """Per-vertex RGB in [0, 1] from one frame; NaN where unseen.
 
     ``image_rgb`` is ``[H, W, 3]`` uint8 or float in [0, 1], RGB order. The values are the image's
@@ -95,6 +103,9 @@ def vertex_colours_from_view(vertices, faces, K, R, t, image_rgb, *,
     ``lambda *win: frame_masks.labels(*win) == pid``); it is eroded by one pixel (3x3) and a vertex
     is kept only if its rounded pixel is in it. Both default off: the output is then exactly the
     facing-only sampling.
+
+    ``dist`` is the film camera's lens at that frame (CameraTrack.distortion): the vertex reads the pixel the
+    lens put it on, not the pinhole's.
     """
     vertices = np.asarray(vertices, np.float64)
     K = np.asarray(K, np.float64)
@@ -107,7 +118,7 @@ def vertex_colours_from_view(vertices, faces, K, R, t, image_rgb, *,
     to_cam = centre[None, :] - vertices
     to_cam /= np.maximum(np.linalg.norm(to_cam, axis=1, keepdims=True), 1e-9)
     facing = (normals * to_cam).sum(1) >= min_facing
-    uv, depth = project(vertices, K, R, t)
+    uv, depth = project(vertices, K, R, t, dist)
     img = np.asarray(image_rgb)
     if visibility or owner_mask is not None:
         facing = facing & _visible(vertices, faces, K, R, t, uv, depth, img.shape[:2],

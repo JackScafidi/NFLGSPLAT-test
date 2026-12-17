@@ -321,7 +321,8 @@ def main() -> None:
                 placed = placed_mesh(tid, rec, k_cam, rot_cam, tvec_cam, intr.dist)
                 seen = vertex_colours_from_view(placed, faces, k_cam, rot_cam,
                                                 tvec_cam, frame_rgb,
-                                                min_facing=args.min_facing)
+                                                min_facing=args.min_facing,
+                                                dist=track.distortion(f))
                 samples.setdefault(tid, []).append(seen.astype(np.float16))
         _LOG.info("appearance: %d bodies coloured from the footage (%.0f s)",
                   len(samples), time.time() - t_app)

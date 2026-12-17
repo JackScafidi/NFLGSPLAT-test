@@ -82,8 +82,9 @@ class FrameRenderer:
         return self._static.cat(dyn)
 
     def render(self, dynamic: Sequence[GaussianBatch | None], K, R, t, width: int, height: int,
-               background=(0.0, 0.0, 0.0)):
-        """``[H, W, 3]`` float tensor on the device (no grad), ``background`` an RGB triple or image."""
+               background=(0.0, 0.0, 0.0), dist=None):
+        """``[H, W, 3]`` float tensor on the device (no grad), ``background`` an RGB triple or image.
+        ``dist = (k1, k2)`` renders through a film camera's lens (splat_torch.project; the torch backend only)."""
         import torch
 
         scene = self.scene(dynamic)
@@ -92,7 +93,10 @@ class FrameRenderer:
                 from nfl_gsplat.compositing import splat_torch as st
 
                 return st.render(scene, K, R, t, crop=(0, 0, int(width), int(height)), background=background,
-                                 rasterize_mode=self.rasterize_mode, eps2d=self.eps2d)
+                                 rasterize_mode=self.rasterize_mode, eps2d=self.eps2d, dist=dist)
+            if dist is not None and (float(dist[0]) != 0.0 or float(dist[1]) != 0.0):
+                raise ValueError("the gsplat backend renders a pinhole only; render a camera with a lens "
+                                 "(cameras.npz <cam>_lens or lens.json) with the torch backend, or delete lens.json.")
             from nfl_gsplat.compositing.render_gsplat import render_frame
 
             return render_frame(scene, K, R, t, width, height, background,
