@@ -50,9 +50,15 @@ refit_mono scripts/05p_refit_mono.py         one-view bodies (no fused record) r
                                               2-D keypoints, feet on the turf (pose.fit_mono2d); merged
                                               into poses_refit.json, the 05f cache kept as _fused.json
 field     scripts/05l_field_from_footage.py   every 4th calibrated frame of each camera warped onto
-                                              the ground plane, person boxes masked, per-texel median
-                                              (players move out), procedural field colour-matched
-                                              where the cameras never looked -> <play>/field_texture.npz
+                                              the ground plane, person boxes and a shadow footprint
+                                              round each foot (1.5 m disc + lobes measured from the
+                                              play) masked, per-texel shortest half (players and
+                                              shadows move out), holes where someone stood all play
+                                              filled from the turf around them with the paint redrawn,
+                                              procedural field colour-matched where the cameras never
+                                              looked -> <play>/field_texture.npz (prints the shadow
+                                              azimuths for the key light; --gain-compensate evens the
+                                              two cameras, --prefilter anti-aliases near the camera)
                                               and a PNG in diag: LOOK -- the footage's goal line,
                                               numerals and end zone must sit on the drawn ones (this
                                               caught play 2's 80-yard frame error)
@@ -61,14 +67,29 @@ hifi      scripts/05k_render_hifi.py          THE DELIVERABLE: render.timeline g
                                               stance, SLERP between posed frames, tilt clamped 35 deg,
                                               view-aware de-duplication: a one-view id within 4 m
                                               along its camera's depth axis of a two-view id is the
-                                              same man); sparse GPU splatter
-                                              at 1920x1080, --resume, mp4 out. Pipeline flags:
+                                              same man); sparse GPU splatter at 1920x1080 (--backend torch,
+                                              splat_torch, default; --backend gsplat needs a prebuilt gsplat
+                                              wheel, see compositing/render_gsplat.py; --rasterize-mode classic
+                                              | antialiased, --eps2d 0.3), --resume, mp4 out. Pipeline flags:
                                               --field-texture (the footage field), --helmets (team
                                               shell on the head), --follow --eye-offset 2 -26 10
-                                              --fov 50 (dolly on the smoothed centroid, ~16 s/frame;
+                                              --fov 50 (dolly on the smoothed centroid, ~16 s/frame
+                                              before the culled splatter of Dec 16, which drew
+                                              the field 15-30x faster on CPU: re-time on the PC;
                                               the 34 m camera is 10 s, a 20 m one 50 s); --uniforms
                                               (synthetic kit by region, THE look); --pads (shoulders
-                                              out) judged on a frame: negligible at 150 px, off
+                                              out) judged on a frame: negligible at 150 px, off.
+                                              --profile NAME takes a named look from
+                                              configs/render_profiles.yaml (flags still win);
+                                              --view-camera endzone reads the endzone pose at
+                                              timeline frame + clip_offset.json; frames
+                                              outside that clip are left out (count printed);
+                                              --sky-turf-match ("sky consistency", with --sky: backdrop turf = the
+                                              field texture's edge colour, integer pixel centres), off by default.
+                                              A frame's bodies go through ONE batched SMPL-X forward
+                                              (play_timeline.placed_bodies, --body-batch 64), not one
+                                              per body; --body-batch 1 is the old path bit for bit, a
+                                              batch differs only by float32 rounding (< 1 um)
 render    scripts/05d_render_play.py          preview, world mode: bodies at the fused placement in the
                                               colours sampled from the footage (median); CPU preview
                                               splatter; --ply-dir writes scene PLYs for 05h (gsplat)

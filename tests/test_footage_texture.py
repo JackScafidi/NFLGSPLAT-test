@@ -95,3 +95,14 @@ def test_person_boxes_are_not_sampled():
     mask = ft.people_mask((360, 640, 3), [box])
     assert mask[200, 320] and not mask[50, 50]
 
+
+
+def test_prefilter_never_samples_black_past_the_frame_border():
+    """A fractional pyramid level blends in its ceil level, whose sample reaches 2^ceil(lam) pixels out; the
+    frame-edge test used 2^lam, so a texel near the border read the zero border of the coarser level."""
+    K, R, t = _camera()
+    image = np.full((360, 640, 3), 200, np.uint8)
+    for res in (0.1, 0.25, 0.5):
+        tex, valid = ft.warp_frame(image, K, R, t, res_m=res, prefilter=True)
+        assert valid.any()
+        assert tex[valid].min() >= 199, (res, int(tex[valid].min()))

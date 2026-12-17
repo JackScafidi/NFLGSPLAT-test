@@ -150,23 +150,49 @@ def bowl_hits(C, rays):
     return kind, A, D, Z
 
 
-def backdrop(K, R, t, width: int, height: int, *, seed: int = 7) -> np.ndarray:
+def turf_colour(texture: np.ndarray) -> tuple:
+    """The colour along the field texture's edge, where it meets the backdrop, as RGB in [0, 1]: the per-channel
+    median of the texture's outermost ring of texels (``uint8`` BGR, the convention of field.procedural_field and
+    field.footage_texture). texture_to_gaussians turns texel ``c`` into colour ``c / 255`` and the splatter
+    composites that unchanged, so this is the colour the field's edge renders at. For the procedural field it is the
+    base turf (58, 122, 62) exactly: the mown bands cover under half the ring. The hand-set TURF is about half that,
+    a seam at the texture's edge."""
+    tex = np.asarray(texture)
+    if tex.ndim != 3 or tex.shape[2] != 3 or tex.dtype != np.uint8 or min(tex.shape[:2]) < 1:
+        raise ValueError(f"turf_colour wants a uint8 [H, W, 3] BGR texture, got {tex.dtype} {tex.shape}")
+    ring = np.concatenate([tex[0], tex[-1], tex[:, 0], tex[:, -1]])
+    med = np.median(ring, axis=0)[::-1]                                  # BGR -> RGB
+    return tuple(float(c) / 255.0 for c in med)
+
+
+def backdrop(K, R, t, width: int, height: int, *, seed: int = 7, turf=None,
+             pixel_centre: float = 0.5) -> np.ndarray:
     """``[height, width, 3]`` float RGB in [0, 1]: turf, the stands and their crowd where each pixel's ray meets the
-    ground, a night sky where it does not."""
+    ground, a night sky where it does not.
+
+    ``turf`` (RGB in [0, 1]) replaces TURF for the ground, e.g. :func:`turf_colour` of the field texture so the
+    backdrop meets the field without a seam. ``pixel_centre`` is where pixel (i, j)'s ray goes through: image
+    coordinate ``(j + pixel_centre, i + pixel_centre)``. 0.5 (the default, as before) is the OpenCV-style centre;
+    compositing.splat_torch draws pixel (i, j) at ``(j, i)``, so 0.0 lines the backdrop up with the splat."""
+    turf_rgb = TURF if turf is None else tuple(float(c) for c in turf)
+    if len(turf_rgb) != 3:
+        raise ValueError(f"turf must be an RGB triple, got {turf!r}")
     K = np.asarray(K, float); R = np.asarray(R, float); t = np.asarray(t, float).reshape(3)
     C = -R.T @ t                                                          # camera centre in world
-    u, v = np.meshgrid(np.arange(width, dtype=float) + 0.5, np.arange(height, dtype=float) + 0.5)
+    pc = float(pixel_centre)
+    u, v = np.meshgrid(np.arange(width, dtype=float) + pc, np.arange(height, dtype=float) + pc)
     pix = np.stack([u, v, np.ones_like(u)], -1)                           # [h, w, 3]
     rays = pix @ (R.T @ np.linalg.inv(K)).T                               # world ray directions
     rz = rays[..., 2]
     down = rz < -1e-6
     s = np.where(down, -C[2] / np.where(down, rz, -1.0), np.inf)
-    gx = C[0] + s * rays[..., 0]
-    gy = C[1] + s * rays[..., 1]
+    with np.errstate(invalid="ignore"):                                   # inf * 0 on a sky ray dead ahead: NaN, never used
+        gx = C[0] + s * rays[..., 0]
+        gy = C[1] + s * rays[..., 1]
     img = np.empty((height, width, 3), float)
     # sky where the ray never meets the ground: dark above, glowing toward the horizon
     left, right = horizon_rows(K, R, width)
-    hz = left + (right - left) * (u[0] - 0.5) / max(1, width - 1)
+    hz = left + (right - left) * (u[0] - pc) / max(1, width - 1)
     d = v - hz[None, :]                                                   # < 0 above the horizon
     rim = max(1.0, RIM_PX_FRAC * height)
     g = np.clip(1.0 + d / rim, 0.0, 1.0)[..., None]
@@ -174,7 +200,7 @@ def backdrop(K, R, t, width: int, height: int, *, seed: int = 7) -> np.ndarray:
     if STANDS_MODE == "bowl":
         kind, A, D, Z = bowl_hits(C, rays.reshape(-1, 3))
         flat = img.reshape(-1, 3)
-        flat[kind == 1] = TURF
+        flat[kind == 1] = turf_rgb
         w = kind == 2
         flat[w] = np.where((Z[w] > BOWL_WALL_H_M - RIBBON_H_M)[:, None], np.asarray(RIBBON)[None, :],
                            np.asarray(BOWL_WALL)[None, :])
@@ -191,10 +217,10 @@ def backdrop(K, R, t, width: int, height: int, *, seed: int = 7) -> np.ndarray:
     ex = np.maximum(np.abs(gx) - FIELD_HALF_X_M, 0.0)
     ey = np.maximum(np.abs(gy) - FIELD_HALF_Y_M, 0.0)
     out = np.hypot(ex, ey)                                                # metres beyond the field's edge
-    turf = down & (out <= APRON_M)
+    apron = down & (out <= APRON_M)
     wall = down & (out > APRON_M) & (out <= APRON_M + WALL_M)
     stands = down & (out > APRON_M + WALL_M)
-    img[turf] = TURF
+    img[apron] = turf_rgb
     img[wall] = WALL
     if stands.any():
         crowd = _crowd(gx[stands], gy[stands], seed)

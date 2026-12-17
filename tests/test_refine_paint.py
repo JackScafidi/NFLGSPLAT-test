@@ -79,7 +79,9 @@ def test_endzone_view_refines_a_pitched_camera_with_the_orientation_gate():
     from nfl_gsplat.field import footage_texture as ft
     from nfl_gsplat.field.procedural_field import render_field_texture, texture_extent
 
-    res = 0.25
+    # 0.05 m, not coarser: the texture paints lines by area coverage, so at
+    # 0.25 m a 4-inch line is a 40% grey texel that no white mask finds.
+    res = 0.05
     field = render_field_texture(res, numbers=False)
     R_true, t_true = look_at(np.array([-75.0, 0.0, 18.0]), np.array([-20.0, 0.0, 0.0]))
     K = intrinsics(960, 540, fov_deg=30.0)

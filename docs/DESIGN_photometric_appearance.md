@@ -27,7 +27,8 @@ by either camera keeps the team colour.
   good to ~0.9 m in placement (cross-view gap) and 3-4 cm in joint rms after the
   refit. Placement error dominates: a photometric loss must tolerate a body that
   is misplaced by a few pixels, or it fits blur.
-- No CUDA toolkit locally, so `gsplat`'s rasteriser does not JIT here; the CPU
+- No CUDA toolkit locally, so `gsplat`'s rasteriser does not JIT here (a prebuilt
+  wheel would not need to: `compositing/render_gsplat.py`, 2026-12-16); the CPU
   splatter (`preview_cpu`) is not differentiable. PACE is off the table unless the
   user asks. So the optimiser has to be pure torch, GPU-capable, and small.
 - Occlusion between players is real and frequent at the snap; the appearance
