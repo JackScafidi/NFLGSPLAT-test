@@ -30,7 +30,7 @@ def _split_jersey_name(raw_name: str) -> tuple[int | None, str]:
     return None, raw_name
 
 
-def from_viewer_json(doc: dict[str, Any], *, clip_offset_frames: int | None = None) -> PlayData:
+def from_viewer_json(doc: dict[str, Any], *, clip_offset_frames: float | None = None) -> PlayData:
     """Convert the JSON written by ``scripts/05k_render_hifi.py --export-joints`` to ``PlayData``."""
     if not isinstance(doc, Mapping):
         raise PlayDataError(

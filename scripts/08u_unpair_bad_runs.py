@@ -1,7 +1,7 @@
 """Unpair the intervals where one camera's track under a global id is a DIFFERENT MAN from the other's.
 
-    python scripts/08u_unpair_bad_runs.py --play-dir P            # dry run: print the plan
-    python scripts/08u_unpair_bad_runs.py --play-dir P --apply    # split the tables, backups first
+    python scripts/08u_unpair_bad_runs.py --play-dir P --teams KC,BAL --saturated KC            # dry run
+    python scripts/08u_unpair_bad_runs.py --play-dir P --teams KC,BAL --saturated KC --apply    # split, backups first
 
 WHY. The teleports in play 1's v38 -- players snapping metres in a frame -- were cross-camera pairings that
 are right for most of a track and wrong for a stretch of it: id 17 carried four sideline frames (457-460) of
@@ -25,16 +25,17 @@ RULE, in two parts, in :func:`plan_unpairings`:
 
 TEAM. Every fragment takes its team from its OWN ``kit_margin`` majority (play 1: BAL 0.09 / KC 0.88 share
 positive, 96 % of rows finite) and never inherits the head's -- an intruder is by definition a different
-man, possibly of the other team. Written into identity_resolved.pkl as a copy of the source identity with
-the team replaced (``PlayerIdentity`` is frozen; ``dataclasses.replace``).
+man, possibly of the other team. The kits are named by ``--teams`` and ``--saturated``, as in 08c. Written
+into identity_resolved.pkl as an UNNAMED identity (P<id>, jersey 0, 08c's default build): none of the
+head's number, name or height (nfl_gsplat.identity.fragments).
 
 Both tracks.parquet and keypoints_2d.parquet are split identically, with the clip offset applied to endzone
 rows (the file stores the endzone clip's own frame numbers). Fails loud if either table is missing.
+keypoints_2d_ft2.parquet, which the tri and refit stages read instead where it exists, is split the same way.
 """
 from __future__ import annotations
 
 import argparse
-import dataclasses
 import pickle
 import shutil
 import sys
@@ -47,7 +48,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from nfl_gsplat.calibration.cameras_io import load_camera_track  # noqa: E402
 from nfl_gsplat.errors import SetupError  # noqa: E402
+from nfl_gsplat.identity.fragments import kit_teams, team_from_kit, unnamed_identity  # noqa: E402
 from nfl_gsplat.render.play_timeline import ankle_ground, clip_offset, ground_positions  # noqa: E402
+from nfl_gsplat.tracking.relabel import cached_ids, fresh_id, keypoint_tables  # noqa: E402
 
 CTRL_M: float = 0.95
 MIN_RUN: int = 4
@@ -121,22 +124,18 @@ def plan_unpairings(S: dict, E: dict, *, ctrl_m: float = CTRL_M, min_run: int = 
     return plan
 
 
-def team_from_kit(rows: pd.DataFrame, min_rows: int = 4):
-    if "kit_margin" not in rows.columns:
-        return None
-    mg = rows["kit_margin"].to_numpy(float)
-    mg = mg[np.isfinite(mg)]
-    if len(mg) < min_rows:
-        return None
-    return "KC" if float(np.mean(mg > 0)) > 0.5 else "BAL"
-
-
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--play-dir", required=True, type=Path)
     ap.add_argument("--apply", action="store_true", help="write the tables (default: dry run)")
     ap.add_argument("--only", type=int, nargs="*", default=None, help="restrict to these global ids")
+    ap.add_argument("--teams", required=True,
+                    help="the game's two team codes, as 08c's --teams (e.g. KC,BAL)")
+    ap.add_argument("--saturated", required=True,
+                    help="the team in the COLOURED kit, as 08c's --saturated (e.g. KC): positive kit_margin "
+                         "is its kit, negative the other team's")
     args = ap.parse_args()
+    sat_team, white_team = kit_teams(args.teams, args.saturated)
     P = args.play_dir
     tp, kp, ip = P / "tracks.parquet", P / "keypoints_2d.parquet", P / "identity_resolved.pkl"
     for need in (tp, kp, P / "cameras.npz"):
@@ -146,6 +145,8 @@ def main() -> None:
     tracks = load_camera_track(P / "cameras.npz")
     raw = pd.read_parquet(tp)
     keys = pd.read_parquet(kp)
+    # keypoints_2d_ft2.parquet (09h) feeds the tri and refit stages whenever it exists, so it is split with keys
+    others = {f: pd.read_parquet(f) for f in keypoint_tables(P) if f != kp}
     offset = clip_offset(P)
     shift = {"endzone": offset} if offset else None
     df = raw[raw["track_id"] >= 0].copy()
@@ -160,18 +161,22 @@ def main() -> None:
         E = {p: v for p, v in E.items() if p in args.only}
 
     plan = plan_unpairings(S, E)
-    nxt = max(int(raw["global_player_id"].max()), int(keys["global_player_id"].max())) + 1
+    nxt = fresh_id([raw, keys, *others.values()], cached_ids(P))
     print(f"08u: control {CTRL_M} m, min run {MIN_RUN}, margin {MIN_INTRUDER_M} m x{RATIO}; "
           f"clip offset {offset:+d}; {len(plan)} intervals")
     moved_total = 0
     assigned = []
+    others_masks = []
     for i, (pid, cam, lo, hi, why) in enumerate(plan):
         new = nxt + i
         cam_lo, cam_hi = (lo + offset, hi + offset) if cam == "endzone" else (lo, hi)
         m = ((raw["cam"] == cam) & (raw["global_player_id"] == pid)
              & (raw["frame"] >= cam_lo) & (raw["frame"] <= cam_hi))
-        mk = ((keys["cam"] == cam) & (keys["global_player_id"] == pid)
-              & (keys["frame"] >= cam_lo) & (keys["frame"] <= cam_hi))
+        def key_rows(k):
+            return ((k["cam"] == cam) & (k["global_player_id"] == pid)
+                    & (k["frame"] >= cam_lo) & (k["frame"] <= cam_hi))
+        mk = key_rows(keys)
+        others_masks.append((new, {f: key_rows(o) for f, o in others.items()}))
         moved_total += int(m.sum())
         print(f"  id {pid:>3} {cam:>8} frames {lo}-{hi} -> id {new}: {int(m.sum())} track rows, "
               f"{int(mk.sum())} keypoint rows   [{why}]")
@@ -183,10 +188,17 @@ def main() -> None:
     for pid, new, m, mk in assigned:
         raw.loc[m, "global_player_id"] = new
         keys.loc[mk, "global_player_id"] = new
+    for new, masks in others_masks:
+        for f, mo in masks.items():
+            others[f].loc[mo, "global_player_id"] = new
     shutil.copy2(tp, tp.with_suffix(".parquet.pre08u"))
-    shutil.copy2(kp, kp.with_suffix(".parquet.pre08u"))
+    for f in (kp, *others):
+        shutil.copy2(f, f.with_suffix(".parquet.pre08u"))
     raw.to_parquet(tp, index=False)
     keys.to_parquet(kp, index=False)
+    for f, o in others.items():
+        o.to_parquet(f, index=False)
+        print(f"wrote {f} (backup .pre08u)")
     print(f"wrote {tp} and {kp} (backups .pre08u); {moved_total} track rows moved")
 
     if ip.exists():
@@ -195,16 +207,16 @@ def main() -> None:
         n_ident = 0
         for pid, new, _m, _mk in assigned:
             src = merged.get(pid)
-            team = team_from_kit(raw[raw["global_player_id"] == new])
+            team = team_from_kit(raw[raw["global_player_id"] == new], sat_team, white_team)
             if src is None or team is None:
                 print(f"  id {new}: no identity written (source {src is not None}, team {team})")
                 continue
-            merged[new] = dataclasses.replace(src, team=team)
+            merged[new] = unnamed_identity(new, team)       # another man: none of the head's name
             n_ident += 1
         shutil.copy2(ip, ip.with_suffix(".pkl.pre08u"))
         blob["merged"] = merged
         pickle.dump(blob, open(ip, "wb"))
-        print(f"wrote {ip} (backup .pre08u); {n_ident} fragment identities, team from kit colour")
+        print(f"wrote {ip} (backup .pre08u); {n_ident} fragment identities, unnamed, team from kit colour")
 
 
 if __name__ == "__main__":

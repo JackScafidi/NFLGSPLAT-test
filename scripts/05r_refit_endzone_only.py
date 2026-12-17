@@ -37,6 +37,7 @@ from scipy.spatial.transform import Rotation
 from nfl_gsplat.calibration.cameras_io import load_camera_track
 from nfl_gsplat.pose.coco import coco_to_body
 from nfl_gsplat.pose.fit_mono2d import merge_into_refit
+from nfl_gsplat.pose.fuse_smplx import summarize_skipped
 from nfl_gsplat.pose.keypoint_filter import reject_outliers
 from nfl_gsplat.render.play_timeline import ankle_ground, clip_offset, ground_positions
 from nfl_gsplat import settings
@@ -126,7 +127,7 @@ def main() -> None:
     t0 = time.time()
     tracks = load_camera_track(P / "cameras.npz")
     tr = tracks["endzone"]
-    off = clip_offset(P) or 0                                   # clip frame = sideline frame + off
+    off = clip_offset(P)                                        # clip frame = sideline frame + off
     df = pd.read_parquet(P / "tracks.parquet")
     df = df[df["track_id"] >= 0]
     e = df[df["cam"] == "endzone"]
@@ -170,7 +171,7 @@ def main() -> None:
         for fs in frames_s:
             fc = fs + off
             rows = by_clip.get(fc)
-            if rows is None or len(rows) != 17 or fc >= len(tr.conf) or tr.conf[fc] <= 0 or pid not in ground.get(fc, {}):
+            if rows is None or len(rows) != 17 or not tr.in_range(fc) or tr.conf[fc] <= 0 or pid not in ground.get(fc, {}):
                 continue
             rows = rows.sort_values("joint")
             u, c = coco_to_body(rows[["x", "y"]].to_numpy(float), rows["conf"].to_numpy(float), min_conf=args.min_conf)
@@ -226,11 +227,13 @@ def main() -> None:
     else:
         results = [_p05._fit_job(j) for j in jobs]
     fits, betas_of = {}, {j["pid"]: j["betas"] for j in jobs}
-    for pid, frames, params, valid, rep, before, _spb, _spa, _val in sorted(results, key=lambda r: r[0]):
+    fit_skipped = []
+    for pid, frames, params, valid, rep, before, _spb, _spa, _val, skipped in sorted(results, key=lambda r: r[0]):
         fits[pid] = (frames, params, valid)
+        fit_skipped.extend(skipped)
         print(f"  id {pid:3d}: {int(valid.sum()):3d}/{len(frames):3d} frames ({frames[0]}-{frames[-1]}), reproj "
               f"{np.nanmedian(before):5.1f} -> {np.nanmedian(rep[valid]) if valid.any() else float('nan'):5.1f} px")
-    print(f"{time.time() - t0:.0f} s")
+    print(f"{time.time() - t0:.0f} s; the per-frame fit {summarize_skipped(fit_skipped)}")
     if args.dry_run:
         return
     merged, added = merge_into_refit(blob, fits, betas_of, source="endzone-mono2d")
@@ -242,7 +245,7 @@ def main() -> None:
     out = args.out or P / "poses_refit_ez.json"
     with open(out, "wb") as fh:
         pickle.dump(merged, fh)
-    print(f"wrote {out}: {added} endzone one-view records added")
+    print(f"wrote {out}: {added} endzone one-view records added; the per-frame fit {summarize_skipped(fit_skipped)}")
 
 
 if __name__ == "__main__":

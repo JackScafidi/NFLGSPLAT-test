@@ -690,3 +690,175 @@ def test_from_viewer_json_gaze_variants() -> None:
     with pytest.raises(PlayDataError, match=r"(?s)389.*gaze.*bodies"):
         from_viewer_json(doc_bad_frame)
 
+
+
+# --- all-or-nothing write (review item C16) ---------------------------------
+
+import os  # noqa: E402
+
+import nfl_gsplat.play_data.io as play_data_io  # noqa: E402
+
+
+class _Crash(Exception):
+    pass
+
+
+def _snapshot(folder: Path) -> dict[str, bytes]:
+    return {p.name: p.read_bytes() for p in folder.iterdir() if p.is_file()}
+
+
+def _hidden(folder: Path) -> list[str]:
+    return sorted(p.name for p in folder.iterdir() if p.name.startswith(".") or p.name.endswith(".tmp"))
+
+
+def _assert_same(a: PlayData, b: PlayData) -> None:
+    assert a.meta == b.meta
+    for name in ("objects", "joints", "names", "shares", "moves", "events", "headings"):
+        left, right = getattr(a, name), getattr(b, name)
+        if left is None or right is None:
+            assert left is None and right is None, name
+        else:
+            pd.testing.assert_frame_equal(left, right)
+
+
+def test_write_round_trip_leaves_no_staging(tmp_path: Path) -> None:
+    out_dir = tmp_path / "play"
+    first = filter_result()
+    write(first, out_dir)
+    _assert_same(read(out_dir), first)
+    second = from_viewer_json(viewer_doc())
+    write(second, out_dir, overwrite=True)
+    _assert_same(read(out_dir), second)
+    assert not (out_dir / "events.parquet").exists()  # an owned file the new set lacks is dropped
+    assert _hidden(out_dir) == []
+
+
+def test_crash_while_staging_keeps_old_set_and_leaves_no_temp(tmp_path: Path, monkeypatch) -> None:
+    out_dir = tmp_path / "play"
+    old = filter_result()
+    write(old, out_dir)
+    before = _snapshot(out_dir)
+
+    real = pd.DataFrame.to_parquet
+    calls = {"n": 0}
+
+    def crash_after_first(self, *args, **kwargs):  # meta.json and objects.parquet land, joints dies
+        calls["n"] += 1
+        if calls["n"] > 1:
+            raise _Crash("disk died after the first table")
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(pd.DataFrame, "to_parquet", crash_after_first)
+    with pytest.raises(_Crash):
+        write(from_viewer_json(viewer_doc()), out_dir, overwrite=True)
+    monkeypatch.undo()
+
+    assert calls["n"] == 2
+    assert _snapshot(out_dir) == before  # old events.parquet kept, nothing half-new
+    assert _hidden(out_dir) == []
+    _assert_same(read(out_dir), old)
+
+
+def test_ctrl_c_while_staging_keeps_old_set(tmp_path: Path, monkeypatch) -> None:
+    out_dir = tmp_path / "play"
+    write(filter_result(), out_dir)
+    before = _snapshot(out_dir)
+
+    def interrupted(path, fill):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(play_data_io, "_write_synced", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        write(filter_result(), out_dir, overwrite=True)
+    assert _snapshot(out_dir) == before
+    assert _hidden(out_dir) == []
+
+
+def test_crash_while_swapping_is_refused_until_rewritten(tmp_path: Path, monkeypatch) -> None:
+    out_dir = tmp_path / "play"
+    write(filter_result(), out_dir)
+
+    real_replace = os.replace
+    calls = {"n": 0}
+
+    def replace_then_fail(src, dst):
+        calls["n"] += 1
+        if calls["n"] > 2:  # 1: the commit rename, 2: the first file, 3: crash
+            raise PermissionError("file held open by another program")
+        real_replace(src, dst)
+
+    monkeypatch.setattr(os, "replace", replace_then_fail)
+    new = from_viewer_json(viewer_doc())
+    with pytest.raises(PlayDataError, match=r"(?s)part way.*overwrite=True"):
+        write(new, out_dir, overwrite=True)
+    monkeypatch.setattr(os, "replace", real_replace)
+
+    with pytest.raises(PlayDataError, match=r"(?s)interrupted while swapping.*overwrite=True"):
+        read(out_dir)
+
+    write(new, out_dir, overwrite=True)
+    _assert_same(read(out_dir), new)
+    assert _hidden(out_dir) == []
+
+
+def test_leftover_staging_from_a_killed_write_is_ignored_then_cleaned(tmp_path: Path) -> None:
+    out_dir = tmp_path / "play"
+    old = filter_result()
+    write(old, out_dir)
+    junk = out_dir / ".play_data.staging-killed"
+    junk.mkdir()
+    (junk / "meta.json").write_text("{half", encoding="utf-8")
+
+    _assert_same(read(out_dir), old)  # never committed: the old set is still the answer
+    write(old, out_dir, overwrite=True)
+    assert _hidden(out_dir) == []
+
+
+def test_first_write_after_a_killed_first_write_needs_no_overwrite(tmp_path: Path) -> None:
+    out_dir = tmp_path / "play"
+    (out_dir / ".play_data.staging-killed").mkdir(parents=True)
+    data = filter_result()
+    write(data, out_dir)
+    _assert_same(read(out_dir), data)
+    assert _hidden(out_dir) == []
+
+
+def test_leftover_commit_from_a_killed_swap_is_refused_then_cleaned(tmp_path: Path) -> None:
+    out_dir = tmp_path / "play"
+    data = filter_result()
+    write(data, out_dir)
+    (out_dir / ".play_data.commit-killed").mkdir()
+    with pytest.raises(PlayDataError, match=r"interrupted while swapping"):
+        read(out_dir)
+    with pytest.raises(PlayDataError, match=r"not empty|overwrite"):
+        write(data, out_dir)
+    write(data, out_dir, overwrite=True)
+    _assert_same(read(out_dir), data)
+    assert _hidden(out_dir) == []
+
+
+def test_owned_name_taken_by_a_folder_is_refused_before_touching_files(tmp_path: Path) -> None:
+    out_dir = tmp_path / "play"
+    write(filter_result(), out_dir)
+    (out_dir / "events.parquet").unlink()
+    (out_dir / "events.parquet").mkdir()
+    before = _snapshot(out_dir)
+    with pytest.raises(PlayDataError, match=r"events\.parquet is a folder"):
+        write(filter_result(), out_dir, overwrite=True)
+    assert _snapshot(out_dir) == before
+    assert _hidden(out_dir) == []
+
+
+def test_fractional_clip_offset_round_trips(tmp_path) -> None:
+    """C13: a sub-frame offset is kept, not cast to int (-14.5 used to come back as -14)."""
+    from nfl_gsplat.play_data.schema import PlayDataError
+
+    data = from_viewer_json(viewer_doc(), clip_offset_frames=-14.5)
+    assert data.meta["clip_offset_frames"] == -14.5
+    out_dir = tmp_path / "frac"
+    write(data, out_dir)
+    assert read(out_dir).meta["clip_offset_frames"] == -14.5
+    whole = from_viewer_json(viewer_doc(), clip_offset_frames=np.float64(-15.0))
+    assert whole.meta["clip_offset_frames"] == -15 and isinstance(whole.meta["clip_offset_frames"], int)
+    with pytest.raises(PlayDataError):
+        from_viewer_json(viewer_doc(), clip_offset_frames=float("nan"))

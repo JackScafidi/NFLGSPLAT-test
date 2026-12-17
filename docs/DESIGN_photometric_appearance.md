@@ -1,8 +1,12 @@
 # Design: photometric appearance for the avatar twin (M8)
 
-Status: design, 2026-09-03. Not built. The last large unbuilt piece of the
-pipeline; everything upstream (cameras in the field frame, fused SMPL-X bodies,
-per-vertex Gaussians with footage colours) exists and runs end to end.
+Status: design, 2026-09-03. Built (05i, compositing.fit_appearance), measured
+(gain over the plain median about zero, 2026-09-04: [finding](Findings/pipeline-and-versions/2026-09-05-play-2s-right-edge-appearance-joints-from-geometry-exclusions.md))
+and removed from the code on 2026-12-16; the render wears synthetic uniforms
+(render.uniform). That measurement's endzone observations missed the body
+(play 1's endzone camera was 40-60 px off the players until 2026-09-09, and 05i
+never applied the clip offset), so it is weak evidence about the fit itself;
+the removal rests on the uniforms decision. The code is in git history.
 
 ## What exists, and what it is not
 
@@ -23,7 +27,8 @@ by either camera keeps the team colour.
   good to ~0.9 m in placement (cross-view gap) and 3-4 cm in joint rms after the
   refit. Placement error dominates: a photometric loss must tolerate a body that
   is misplaced by a few pixels, or it fits blur.
-- No CUDA toolkit locally, so `gsplat`'s rasteriser does not JIT here; the CPU
+- No CUDA toolkit locally, so `gsplat`'s rasteriser does not JIT here (a prebuilt
+  wheel would not need to: `compositing/render_gsplat.py`, 2026-12-16); the CPU
   splatter (`preview_cpu`) is not differentiable. PACE is off the table unless the
   user asks. So the optimiser has to be pure torch, GPU-capable, and small.
 - Occlusion between players is real and frequent at the snap; the appearance

@@ -49,14 +49,16 @@ refit     scripts/05f_refit_fused.py          SMPL-X params refit to the fused j
 refit_mono scripts/05p_refit_mono.py         one-view bodies (no fused record) refit to the sideline's
                                               2-D keypoints, feet on the turf (pose.fit_mono2d); merged
                                               into poses_refit.json, the 05f cache kept as _fused.json
-fit       scripts/05i_fit_appearance.py       per-body Gaussian colour/scale/opacity fitted to the
-                                              footage (compositing.splat_torch, sparse differentiable
-                                              splatter; fit_appearance), held-out L1 vs the median
-                                              texture printed per body -> <play>/appearance/
 field     scripts/05l_field_from_footage.py   every 4th calibrated frame of each camera warped onto
-                                              the ground plane, person boxes masked, per-texel median
-                                              (players move out), procedural field colour-matched
-                                              where the cameras never looked -> <play>/field_texture.npz
+                                              the ground plane, person boxes and a shadow footprint
+                                              round each foot (1.5 m disc + lobes measured from the
+                                              play) masked, per-texel shortest half (players and
+                                              shadows move out), holes where someone stood all play
+                                              filled from the turf around them with the paint redrawn,
+                                              procedural field colour-matched where the cameras never
+                                              looked -> <play>/field_texture.npz (prints the shadow
+                                              azimuths for the key light; --gain-compensate evens the
+                                              two cameras, --prefilter anti-aliases near the camera)
                                               and a PNG in diag: LOOK -- the footage's goal line,
                                               numerals and end zone must sit on the drawn ones (this
                                               caught play 2's 80-yard frame error)
@@ -65,22 +67,39 @@ hifi      scripts/05k_render_hifi.py          THE DELIVERABLE: render.timeline g
                                               stance, SLERP between posed frames, tilt clamped 35 deg,
                                               view-aware de-duplication: a one-view id within 4 m
                                               along its camera's depth axis of a two-view id is the
-                                              same man); --stitch joins fragments (tracking.stitch)
-                                              so a player keeps one id and texture -- OFF until the
-                                              harness says the joins are right; sparse GPU splatter
-                                              at 1920x1080, --resume, mp4 out. Pipeline flags:
+                                              same man); sparse GPU splatter at 1920x1080 (--backend torch,
+                                              splat_torch, default; --backend gsplat needs a prebuilt gsplat
+                                              wheel, see compositing/render_gsplat.py; --rasterize-mode classic
+                                              | antialiased, --eps2d 0.3), --resume, mp4 out. Pipeline flags:
                                               --field-texture (the footage field), --helmets (team
                                               shell on the head), --follow --eye-offset 2 -26 10
-                                              --fov 50 (dolly on the smoothed centroid, ~16 s/frame;
+                                              --fov 50 (dolly on the smoothed centroid, ~16 s/frame
+                                              before the culled splatter of Dec 16, which drew
+                                              the field 15-30x faster on CPU: re-time on the PC;
                                               the 34 m camera is 10 s, a 20 m one 50 s); --uniforms
                                               (synthetic kit by region, THE look); --pads (shoulders
-                                              out) judged on a frame: negligible at 150 px, off
-render    scripts/05d_render_play.py          preview, world mode: bodies at the fused placement with the
-                                              fitted appearance (--fitted-appearance); CPU preview
+                                              out) judged on a frame: negligible at 150 px, off.
+                                              --profile NAME takes a named look from
+                                              configs/render_profiles.yaml (flags still win);
+                                              --view-camera endzone reads the endzone pose at
+                                              timeline frame + clip_offset.json; frames
+                                              outside that clip are left out (count printed);
+                                              --sky-turf-match ("sky consistency", with --sky: backdrop turf = the
+                                              field texture's edge colour, integer pixel centres), off by default.
+                                              A frame's bodies go through ONE batched SMPL-X forward
+                                              (play_timeline.placed_bodies, --body-batch 64), not one
+                                              per body; --body-batch 1 is the old path bit for bit, a
+                                              batch differs only by float32 rounding (< 1 um)
+render    scripts/05d_render_play.py          preview, world mode: bodies at the fused placement in the
+                                              colours sampled from the footage (median); CPU preview
                                               splatter; --ply-dir writes scene PLYs for 05h (gsplat)
 ```
 `bash scripts/pipeline_play.sh <play-dir> <side.mp4> <end.mp4> <los-yards> [--fresh] [--from-paint]`
-runs all of it, resumable. Two environments: `C:\venvs\nflgsplat` (py3.14,
+runs all of it, resumable: each stage leaves `.done_<stage>`, and a stage that runs
+again (its marker deleted, or older than an earlier stage's) clears the markers of
+every stage after it, so they run again too. A stage's whole output, warnings and
+tracebacks included, is appended to `<play-dir>/logs/<stage>.log`; the console shows
+the filtered lines. Two environments: `C:\venvs\nflgsplat` (py3.14,
 numpy 2; calibration, tracking, identity) and `C:\venvs\smplx312` (py3.12,
 numpy 1; pose, fuse, refit, render). **Pickles written under numpy 2 do not load
 under numpy 1** — the pose caches (`poses_*.json` are pickles) must be written

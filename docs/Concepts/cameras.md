@@ -2,7 +2,7 @@
 type: concept
 kind: stage
 status: working
-updated: 2026-11-25
+updated: 2026-12-16
 ---
 
 # Cameras
@@ -16,12 +16,15 @@ Both cameras' position, orientation and lens on every frame, and the time offset
 - The sideline camera is solved from the painted yard lines, then refined frame by frame.
 - The endzone camera is solved on its own paint (`scripts/08l`).
 - The endzone clip is offset from the sideline clip (play 1: -15 frames), measured from moving players (`scripts/05o`).
+- `05o` also writes a sub-frame offset (`offset_frames`) with a 90% interval; nothing uses it unless asked (`05n --fractional-offset`). Not yet measured on a real play.
 - The joint solve keeps the camera at least 1 m above the field, so a mirrored hash labeling can't fit a camera under the turf ([0015](../Decisions/0015-camera-above-the-field.md)).
+- Each frame's camera is still solved on its own, so a still foot jitters with the per-frame noise. An opt-in smoother (`ptz_path.smooth_track`) fits each camera's whole path as one smooth pan, tilt and zoom on one tripod centre. Run it with `python scripts/08zb_smooth_cameras.py --play-dir <play-dir>` (prints the measurement; `--apply` writes, keeping `cameras_before_smooth.npz`), or `SMOOTH_CAMERAS=1` in the pipeline. It writes only if, for both cameras, the smoother predicts held-out frames better than reading between their neighbours (every 4th solved frame left out in turn) and the median ground slide stays under 3 px. On synthetic footage, which follows the smoother's own model and so is a best case, it cut ground-point jitter 8.6 to 0.5 px/frame² and the slide against the truth 3.5 to 1.4 px; not yet measured on a real play.
+- The endzone camera is solved with the clips paired at lag 0, and `05o` measures the offset through it. An opt-in joint solve (`joint_sync.solve_joint`) re-solves both cameras' smooth paths and the sub-frame offset together from the same players' ankles seen in both views. Run it with `python scripts/08zc_joint_cameras.py --play-dir <play-dir>` (prints the measurement; `--apply` writes, keeping `cameras_before_joint.npz` and rewriting `clip_offset.json`'s `offset_frames`), or `JOINT_CAMERAS=1` in the pipeline, after `05o`. A fifth of the players are left out of the solve, and it writes only if their transfer error drops with the new cameras and offset, the offset's 95% interval is under half a frame and each camera's median ground slide stays under 3 px. On a synthetic 90-frame play, which follows the solve's own model and so is a best case, it found an offset of -3.4 frames to 0.01 frame; not yet measured on a real play.
 
 ## Where in the code
 
-- `nfl_gsplat/calibration/`: `from_paint.py`, `endzone_paint.py`, `joint_solve.py`, `cameras_io.py`
-- `scripts/08_reconstruct_all22.py`, `08e_refine_cameras.py`, `08d_field_offset.py`, `08l_endzone_paint.py`
+- `nfl_gsplat/calibration/`: `from_paint.py`, `endzone_paint.py`, `joint_solve.py`, `cameras_io.py`, `ptz_path.py`, `joint_sync.py`
+- `scripts/08_reconstruct_all22.py`, `08e_refine_cameras.py`, `08d_field_offset.py`, `08l_endzone_paint.py`, `08zb_smooth_cameras.py`, `08zc_joint_cameras.py`
 - `nfl_gsplat/pose/clip_offset.py`: the clip offset
 
 ## Notes

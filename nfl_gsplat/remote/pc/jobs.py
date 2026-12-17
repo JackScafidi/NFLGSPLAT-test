@@ -14,12 +14,12 @@ from . import launch, receive
 from .store import AgentError, Busy, Store
 
 PLAY_OPTIONS = frozenset(
-    "RED WHITE OFFENCE GRID_PX KICKING ENDZONE_WEIGHT ONE_VIEW ENDZONE_TRACK CUT_TO_FRAME "
-    "PAIR_ADDITIONS_ONLY FUSE FIT REFIT_EZ RENDER_ABS GAIT LIVE_LO END_LIVE".split())   # scripts/pipeline_play.sh
+    "RED WHITE OFFENCE SEASON WEEK GRID_PX KICKING ENDZONE_WEIGHT ONE_VIEW CUT_TO_FRAME "
+    "PAIR_ADDITIONS_ONLY FUSE REFIT_EZ RENDER_ABS GAIT LIVE_LO END_LIVE SMOOTH_CAMERAS JOINT_CAMERAS".split())   # scripts/pipeline_play.sh
 
 # What the script takes but a remote run cannot, and why.
 REFUSED = {
-    "from_paint": "from_paint: false needs a reconstruction in the diagnostics folder, and every remote job has a new one.",
+    "from_paint": "from_paint: false needs the play-dir's recon.npz from an earlier solve, and every remote job has a new play-dir.",
     "SEED_FROM": "SEED_FROM is not supported in remote runs: the folder it names is not one of the run's recorded inputs.",
 }
 

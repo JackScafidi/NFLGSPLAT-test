@@ -45,15 +45,15 @@ def relabel_map(before: pd.DataFrame, after: pd.DataFrame, offset: int) -> dict:
     b = before[before["track_id"] >= 0][key + ["global_player_id"]].rename(columns={"global_player_id": "old"})
     a = after[after["track_id"] >= 0][key + ["global_player_id"]].rename(columns={"global_player_id": "new"})
     j = b.merge(a, on=key, how="inner")
-    j = j[j["old"] != j["new"]].copy()
     j["tl"] = j["frame"].astype(int)
     j.loc[j["cam"] == "endzone", "tl"] = j.loc[j["cam"] == "endzone", "frame"].astype(int) - offset
     out: dict = {}
-    # endzone first, then sideline overwrites: the sideline's relabel wins where both moved
+    # endzone first, then sideline overwrites, over ALL joined rows: the sideline row decides even when it kept its id
+    # (08u moving only an endzone intrusion leaves the pose on the sideline man); unchanged entries are dropped after
     for cam in ("endzone", "sideline"):
         for r in j[j["cam"] == cam].itertuples():
             out[(int(r.tl), int(r.old))] = int(r.new)
-    return out
+    return {k: v for k, v in out.items() if k[1] != v}
 
 
 def dropped_keys(before: pd.DataFrame, after: pd.DataFrame, offset: int) -> set:

@@ -1,7 +1,7 @@
 """Cut a global id where its track switches to a different man, and give the tail its own id and team.
 
-    python scripts/08t_cut_track_switches.py --play-dir P            # dry run
-    python scripts/08t_cut_track_switches.py --play-dir P --apply    # split the tables, backups first
+    python scripts/08t_cut_track_switches.py --play-dir P --teams KC,BAL --saturated KC            # dry run
+    python scripts/08t_cut_track_switches.py --play-dir P --teams KC,BAL --saturated KC --apply    # split, backups first
 
 Two switch shapes, both found on play 1 (2026-09-15) by a plausibility ruler (per-id contiguous step;
 nobody exceeds 0.20 m/frame = 12 m/s) and then traced to their line in the tables:
@@ -18,8 +18,10 @@ nobody exceeds 0.20 m/frame = 12 m/s) and then traced to their line in the table
   first cut was there and left the jump in place).
 
 In both, EVERY row of the id after the cut frame moves to a fresh id in BOTH cameras (endzone rows with the
-clip offset applied), keypoints_2d.parquet is split identically, and the tail gets a team from its OWN
-kit_margin majority via dataclasses.replace on a copy of the source identity. Never a deletion: both halves
+clip offset applied), keypoints_2d.parquet (and keypoints_2d_ft2.parquet where it exists, which the tri and
+refit stages read instead) is split identically, and the tail gets an UNNAMED identity
+(P<id>, jersey 0, no name or height of the head's) in the team of its OWN kit_margin majority, the kits
+named by --teams and --saturated as in 08c (nfl_gsplat.identity.fragments). Never a deletion: both halves
 are real men.
 
 Detection is :func:`plan_cuts`, pure over per-camera position dicts, so the tests exercise it directly.
@@ -27,7 +29,6 @@ Detection is :func:`plan_cuts`, pure over per-camera position dicts, so the test
 from __future__ import annotations
 
 import argparse
-import dataclasses
 import pickle
 import shutil
 import sys
@@ -39,8 +40,9 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from nfl_gsplat.calibration.cameras_io import load_camera_track  # noqa: E402
-from nfl_gsplat.tracking.relabel import backup_path  # noqa: E402
+from nfl_gsplat.tracking.relabel import backup_path, cached_ids, fresh_id, keypoint_tables  # noqa: E402
 from nfl_gsplat.errors import SetupError  # noqa: E402
+from nfl_gsplat.identity.fragments import kit_teams, team_from_kit, unnamed_identity  # noqa: E402
 from nfl_gsplat.render.play_timeline import ankle_ground, clip_offset, ground_positions  # noqa: E402
 
 FPS: float = 59.94
@@ -112,16 +114,6 @@ def plan_cuts(S: dict, E: dict, *, v_max: float = V_MAX, min_jump: float = MIN_J
     return [first[p] for p in sorted(first)]
 
 
-def team_from_kit(rows: pd.DataFrame, min_rows: int = 4):
-    if "kit_margin" not in rows.columns:
-        return None
-    mg = rows["kit_margin"].to_numpy(float)
-    mg = mg[np.isfinite(mg)]
-    if len(mg) < min_rows:
-        return None
-    return "KC" if float(np.mean(mg > 0)) > 0.5 else "BAL"
-
-
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--play-dir", required=True, type=Path)
@@ -131,7 +123,13 @@ def main() -> None:
                     help="last LIVE frame of the play (timeline numbering). Switches after it are the "
                          "post-whistle crowd hopping between milling bodies -- real, but not worth "
                          "fragmenting. Required with --apply. Play 1: 470 (footage still live there).")
+    ap.add_argument("--teams", required=True,
+                    help="the game's two team codes, as 08c's --teams (e.g. KC,BAL)")
+    ap.add_argument("--saturated", required=True,
+                    help="the team in the COLOURED kit, as 08c's --saturated (e.g. KC): positive kit_margin "
+                         "is its kit, negative the other team's")
     args = ap.parse_args()
+    sat_team, white_team = kit_teams(args.teams, args.saturated)
     if args.apply and args.max_frame is None:
         raise SetupError("08t: --apply needs --max-frame (the last live frame of the play)")
     P = args.play_dir
@@ -143,6 +141,8 @@ def main() -> None:
     tracks = load_camera_track(P / "cameras.npz")
     raw = pd.read_parquet(tp)
     keys = pd.read_parquet(kp)
+    # keypoints_2d_ft2.parquet (09h) feeds the tri and refit stages whenever it exists, so it is cut with keys
+    others = {f: pd.read_parquet(f) for f in keypoint_tables(P) if f != kp}
     offset = clip_offset(P)
     shift = {"endzone": offset} if offset else None
     df = raw[raw["track_id"] >= 0].copy()
@@ -159,6 +159,13 @@ def main() -> None:
     blob = pickle.load(open(ip, "rb")) if ip.exists() else {}
     merged = blob.get("merged", {})
 
+    def key_rows_after(k, pid, cut):
+        mk = pd.Series(False, index=k.index)
+        for cam in ("sideline", "endzone"):
+            cam_cut = cut + offset if cam == "endzone" else cut
+            mk |= (k["cam"] == cam) & (k["global_player_id"] == pid) & (k["frame"] > cam_cut)
+        return mk
+
     def rows_after(pid, cut, cam):
         cam_cut = cut + offset if cam == "endzone" else cut
         return (raw["cam"] == cam) & (raw["global_player_id"] == pid) & (raw["frame"] > cam_cut)
@@ -168,22 +175,20 @@ def main() -> None:
         if args.max_frame is not None and cut > args.max_frame:
             continue                         # the post-whistle crowd
         head_team = getattr(merged.get(pid), "team", None)
-        tail_team = team_from_kit(raw[rows_after(pid, cut, "sideline") | rows_after(pid, cut, "endzone")])
+        tail_team = team_from_kit(raw[rows_after(pid, cut, "sideline") | rows_after(pid, cut, "endzone")],
+                                  sat_team, white_team)
         if kind == "tail" and (tail_team is None or tail_team == head_team):
             continue                         # a continuation of the same man: not a switch
         plan.append((pid, cut, kind, detail, head_team, tail_team))
 
-    nxt = max(int(raw["global_player_id"].max()), int(keys["global_player_id"].max())) + 1
+    nxt = fresh_id([raw, keys, *others.values()], cached_ids(P, identity=blob))
     print(f"08t: bound {V_MAX:.3f} m/frame, min jump {MIN_JUMP_M} m; clip offset {offset:+d}; "
           f"{len(plan)} cuts")
     moved_total = 0
     for i, (pid, cut, kind, detail, ht, tt) in enumerate(plan):
         new = nxt + i
         m = rows_after(pid, cut, "sideline") | rows_after(pid, cut, "endzone")
-        mk = pd.Series(False, index=keys.index)
-        for cam in ("sideline", "endzone"):
-            cam_cut = cut + offset if cam == "endzone" else cut
-            mk |= (keys["cam"] == cam) & (keys["global_player_id"] == pid) & (keys["frame"] > cam_cut)
+        mk = key_rows_after(keys, pid, cut)
         moved_total += int(m.sum())
         flag = "   <-- CROSS-TEAM" if (ht and tt and ht != tt) else ""
         print(f"  id {pid:>3} {kind:>6} cut at {cut}: {int(m.sum())} track rows, {int(mk.sum())} keypoint "
@@ -191,26 +196,31 @@ def main() -> None:
         if args.apply:
             raw.loc[m, "global_player_id"] = new
             keys.loc[mk, "global_player_id"] = new
+            for o in others.values():
+                o.loc[key_rows_after(o, pid, cut), "global_player_id"] = new
             src = merged.get(pid)
             if src is not None and tt is not None:
-                merged[new] = dataclasses.replace(src, team=tt)
+                merged[new] = unnamed_identity(new, tt)      # another man: none of the head's name
     if not args.apply:
         print(f"dry run: {moved_total} track rows would move. Re-run with --apply.")
         return
     # A second apply (the fragments of the first pass carry switches of their own: play 1 needed
     # four passes to a fixpoint) must not overwrite the first pass's backup -- the only copy of the
     # tables before ANY cut. The backup name takes a counter when it is taken.
-    names = [backup_path(f, ".pre08t") for f in (tp, kp)]
-    for f, b in zip((tp, kp), names):
+    names = [backup_path(f, ".pre08t") for f in (tp, kp, *others)]
+    for f, b in zip((tp, kp, *others), names):
         shutil.copy2(f, b)
     raw.to_parquet(tp, index=False)
     keys.to_parquet(kp, index=False)
+    for f, o in others.items():
+        o.to_parquet(f, index=False)
     if ip.exists():
         names.append(backup_path(ip, ".pre08t"))
         shutil.copy2(ip, names[-1])
         blob["merged"] = merged
         pickle.dump(blob, open(ip, "wb"))
-    print(f"wrote {tp}, {kp}, {ip} (backups {', '.join(b.name for b in names)}); {moved_total} track rows moved")
+    wrote = ", ".join(str(f) for f in (tp, kp, *others, ip))
+    print(f"wrote {wrote} (backups {', '.join(b.name for b in names)}); {moved_total} track rows moved")
 
 
 if __name__ == "__main__":

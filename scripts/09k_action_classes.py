@@ -24,6 +24,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from nfl_gsplat.pose import action_class as ac  # noqa: E402
+from nfl_gsplat.pose.clip_offset import load_clip_offset  # noqa: E402
 
 
 def hip_facing(J) -> float:
@@ -51,7 +52,7 @@ def main() -> None:
     offence = teams.get(passer)
     los_x = float(D["los"]["x"])
     roles = {int(k): v for k, v in (pickle.load(open(P / "identity_resolved.pkl", "rb")).get("roles", {}) or {}).items()}
-    off = int(json.loads((P / "clip_offset.json").read_text()).get("offset", -15))
+    off = load_clip_offset(P)
     tr = pd.read_parquet(P / "tracks.parquet", columns=["frame", "cam", "global_player_id"])
     ez = set(zip((tr[tr.cam == "endzone"].frame.astype(int) - off).tolist(),
                  tr[tr.cam == "endzone"].global_player_id.astype(int).tolist()))

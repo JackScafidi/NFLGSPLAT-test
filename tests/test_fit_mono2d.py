@@ -4,7 +4,7 @@ import numpy as np
 from nfl_gsplat.compositing.preview_cpu import intrinsics, look_at
 from nfl_gsplat.pose.fit_mono2d import Mono2DConfig, fit_sequence_2d, project, sole_height
 from nfl_gsplat.pose.forward_kinematics import fk_forward
-from nfl_gsplat.pose.fuse_smplx import SMPLXFitConfig, _pack_params
+from nfl_gsplat.pose.fuse_smplx import SMPLXFitConfig, _pack_params, summarize_skipped
 
 
 def _rest():
@@ -185,6 +185,45 @@ def test_prev_seq_anchors_a_frame_to_the_given_params():
                                          cfg_overrides=[None, None, {"init_weight": 5.0}])
     assert valid2.all()
     assert params2[2][(17 - 1) * 3 + 1] > 0.8
+
+
+def test_fit_sequence_reports_the_frames_it_skips_and_fits_the_rest_as_before():
+    rest = _rest()
+    forward = fk_forward(rest)
+    base = SMPLXFitConfig()
+    K = intrinsics(1920, 1080, fov_deg=12.0)
+    R, t = look_at(np.array([0.0, -100.0, 40.0]), np.array([0.0, 0.0, 1.0]))
+    cam = (K, R, t)
+    from scipy.spatial.transform import Rotation
+    go = Rotation.from_euler("z", np.pi / 2).as_rotvec()
+    p0 = _pack_params(np.zeros(63), go, np.array([2.0, 1.0, 0.0]))
+    J = forward(p0)
+    p0[-1] -= sole_height(J)
+    J = forward(p0)
+    uv, _ = project(K, R, t, J)
+    conf = np.ones(22)
+    conf[[3, 6, 9, 13, 14, 10, 11]] = 0.0
+    T = 4
+    uvs, confs = np.stack([uv] * T), np.stack([conf] * T)
+    uvs[1] = np.nan                    # frame 1: NaN keypoints, confident -- least_squares raises
+    confs[2] = 0.0                     # frame 2: no keypoint above min_conf
+    cfg = Mono2DConfig(up_axis=(0.0, 0.0, 1.0))
+    kw = dict(cfg=cfg, base_cfg=base)
+    skipped = []
+    params, valid, rep = fit_sequence_2d(uvs, confs, [cam] * T, np.stack([J[0, :2]] * T), rest, forward,
+                                         init_orient_seq=np.stack([go] * T), skipped=skipped, **kw)
+    assert valid.tolist() == [True, False, False, True]
+    assert [i for i, _ in skipped] == [1, 2]
+    assert "ValueError" in skipped[0][1] and "finite" in skipped[0][1]
+    assert skipped[1][1] == f"ValueError: only 0 keypoints above {cfg.min_conf}"
+    assert summarize_skipped(skipped).startswith("2 skipped (1 x ValueError: ")
+    # the fitted frames are what the sequence gives without the two bad frames at all
+    keep = [0, 3]
+    p_keep, v_keep, r_keep = fit_sequence_2d(uvs[keep], confs[keep], [cam] * 2, np.stack([J[0, :2]] * 2), rest,
+                                             forward, init_orient_seq=np.stack([go] * 2), **kw)
+    assert v_keep.all()
+    np.testing.assert_array_equal(params[keep], p_keep)
+    np.testing.assert_array_equal(rep[keep], r_keep)
 
 
 def test_blend_params_slerps_toward_the_anchor():

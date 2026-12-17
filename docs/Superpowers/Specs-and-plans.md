@@ -1,6 +1,6 @@
 ---
 type: index
-updated: 2026-12-02
+updated: 2026-12-16
 ---
 
 # Specs and plans
@@ -16,6 +16,7 @@ findings note with what was tried, measured, learned and kept, linking to it.
 
 | Date | Spec | Plan |
 | --- | --- | --- |
+| 2026-12-16 | [Per-player avatars](specs/2026-12-16-per-player-avatars-design.md) (proposed; waits on a licence decision) | none |
 | 2026-12-02 | [Play data format](specs/2026-12-02-play-data-format-design.md) (approved with 0028; stage 1, built) | the build stages below |
 | 2026-11-30 | decisions 0022 to 0027 | [Build stages from the foundations](plans/2026-11-30-foundations-build-stages.md) (approved 2026-12-02) |
 | 2026-11-30 | none | [Motion, then play data](plans/2026-11-30-motion-and-play-data-stages.md) (superseded) |

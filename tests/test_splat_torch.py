@@ -113,3 +113,83 @@ def test_a_dense_opaque_plane_renders_flat():
     assert interior.mean(dim=(0, 1))[0] > 0.7
     assert interior.std(dim=(0, 1)).max() < 0.02, interior.std(dim=(0, 1))
 
+
+
+def _dense_reference(scene, K, R, t, w, h, background):
+    """Every Gaussian at every pixel, no windows: front-to-back over (w, h)."""
+    means, cov, depth = st.project(scene, K, R, t)
+    order = torch.argsort(depth)
+    inv = torch.linalg.inv(cov[order])
+    m = means[order]
+    op = torch.sigmoid(scene.opacity_logit[order])
+    col = scene.colour[order].clamp(0, 1)
+    ys, xs = torch.meshgrid(torch.arange(h, dtype=torch.float32), torch.arange(w, dtype=torch.float32),
+                            indexing="ij")
+    p = torch.stack([xs.reshape(-1), ys.reshape(-1)], 1)
+    out = torch.zeros(p.shape[0], 3)
+    T = torch.ones(p.shape[0])
+    for i in range(m.shape[0]):
+        dl = p - m[i]
+        a = (op[i] * torch.exp(-0.5 * torch.einsum("pi,ij,pj->p", dl, inv[i], dl))).clamp(max=st.ALPHA_MAX)
+        a = torch.where(a >= st.ALPHA_CUT, a, torch.zeros_like(a))
+        out += (T * a)[:, None] * col[i]
+        T = T * (1 - a)
+    return (out + T[:, None] * torch.as_tensor(background)).reshape(h, w, 3)
+
+
+def test_the_window_is_the_bounding_box_of_the_three_sigma_ellipse():
+    """A thin Gaussian at 30 degrees: every pixel inside 3 sigma lies inside the window."""
+    lam1, lam2, th = 150.0, 0.5, np.deg2rad(30.0)
+    U = np.array([[np.cos(th), -np.sin(th)], [np.sin(th), np.cos(th)]])
+    S = U @ np.diag([lam1, lam2]) @ U.T
+    r = float(st.window_radius(*(torch.tensor([v]) for v in (S[0, 0], S[0, 1], S[1, 1]))))
+    phi = np.linspace(0, 2 * np.pi, 721)
+    edge = (U @ np.vstack([np.sqrt(lam1) * np.cos(phi), np.sqrt(lam2) * np.sin(phi)])).T * st.WINDOW_SIGMAS
+    assert np.abs(edge).max() <= r < np.abs(edge).max() + 1
+    assert float(st.window_radius(torch.tensor([1e6]), torch.tensor([0.0]), torch.tensor([1.0]))) == st.MAX_WINDOW_PX
+
+
+@pytest.mark.parametrize("chunk", [1, 7, 2048])
+def test_thin_tilted_discs_and_mixed_sizes_match_the_dense_reference(chunk):
+    """Windows, the crop cull and the chunks sorted by radius leave the image as
+    a dense every-Gaussian-every-pixel pass draws it."""
+    rng = np.random.default_rng(3)
+    n = 60
+    xyz = np.c_[rng.uniform(-1.2, 1.2, n), rng.uniform(-0.5, 0.5, n), rng.uniform(0.3, 1.7, n)]
+    ang = rng.uniform(0, np.pi, n)
+    rot = np.c_[np.cos(ang / 2), np.zeros(n), np.sin(ang / 2), np.zeros(n)]          # about y: tilts in the image
+    scale = np.log(np.c_[rng.choice([0.02, 0.5], n), np.full(n, 0.02), np.full(n, 0.003)])
+    opac = np.full(n, np.log(0.9 / 0.1))
+    sh = ((rng.uniform(0, 1, (n, 3)) - 0.5) / st.SH_C0)[:, :, None]
+    batch = batch_from_arrays(*(np.asarray(v, np.float32) for v in (xyz, rot, scale, opac, sh)))
+    scene = st.SceneParams.from_batch(batch)
+    K, R, t = _camera()
+    bg = (0.1, 0.2, 0.3)
+    with torch.no_grad():
+        got = st.render(scene, K, R, t, crop=(0, 0, W, H), background=bg, chunk=chunk)
+        want = _dense_reference(scene, K, R, t, W, H, bg)
+    err = (got - want).abs()
+    # only the 3.0-3.3 sigma ring the window leaves out differs (alpha < 0.9 exp(-4.5) = 0.01)
+    assert float(err.max()) < 0.02, float(err.max())
+
+
+def test_gaussians_off_the_crop_change_nothing():
+    K, R, t = _camera()
+    near = _batch([[0.0, 0.0, 1.0]], [[1.0, 0.0, 0.0]])
+    both = _batch([[0.0, 0.0, 1.0], [40.0, 0.0, 1.0], [0.0, 0.0, -30.0]],
+                  [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]])
+    a = st.render(st.SceneParams.from_batch(near), K, R, t, crop=(0, 0, W, H))
+    b = st.render(st.SceneParams.from_batch(both), K, R, t, crop=(0, 0, W, H))
+    assert torch.allclose(a, b)
+
+
+def test_cat_on_the_device_draws_what_one_merged_upload_draws():
+    from nfl_gsplat.compositing.merge_ply import merge_batches
+
+    K, R, t = _camera()
+    a = _batch([[0.0, 0.0, 1.0], [0.3, 0.5, 1.2]], [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
+    b = _batch([[0.1, -0.4, 0.9]], [[0.0, 0.0, 1.0]], sigma=0.3)
+    one = st.render(st.SceneParams.from_batch(merge_batches([a, b])), K, R, t, crop=(0, 0, W, H))
+    two = st.render(st.SceneParams.from_batch(a).cat(st.SceneParams.from_batch(b)),
+                    K, R, t, crop=(0, 0, W, H))
+    assert torch.allclose(one, two)

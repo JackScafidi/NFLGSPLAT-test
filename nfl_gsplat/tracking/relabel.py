@@ -38,6 +38,55 @@ def backup_path(f, suffix: str):
     return b
 
 
+ID_COLUMNS = ("track_id", "global_player_id")
+
+
+def fresh_id(tables, ids=()) -> int:
+    """An id above every one in use, for a track being split off or moved out of the way (08s, 08t, 08u).
+
+    ``max(global_player_id) + 1`` is not enough. When 08s moves an endzone-only track from id e onto a
+    sideline id, e leaves global_player_id, but its rows keep track_id e and identity_resolved.pkl,
+    pair_proposal.json and the pose caches (keyed by track id) still hold entries under e; a fragment
+    minted as e then inherits a stranger's name, team and pose. So this takes the max over BOTH id
+    columns of every table and over ``ids`` (the cache keys, see :func:`cached_ids`)."""
+    seen = [int(i) for i in ids]
+    for t in tables:
+        cols = [c for c in ID_COLUMNS if c in t.columns]
+        if not cols:
+            raise SetupError(f"fresh_id: a table with columns {list(t.columns)} has no track_id or "
+                             "global_player_id column; pass tracks.parquet / keypoints_2d.parquet")
+        seen += [int(t[c].max()) for c in cols if len(t)]
+    if not seen:
+        raise SetupError("fresh_id: no table rows and no cache ids -- nothing to mint above")
+    return max(seen) + 1
+
+
+def cached_ids(play_dir, *, identity=None, proposal=None) -> set:
+    """Every id a per-play cache keyed by id holds: identity_resolved.pkl (``merged`` and ``roles`` keys,
+    ``stitch`` keys and values) and pair_proposal.json (``own_id``, ``other_id``). Pass a blob the caller
+    has already loaded as ``identity`` / ``proposal``; otherwise the file is read when it exists (both are
+    small). The pose caches are keyed by track id, which tracks.parquet's track_id column already covers."""
+    import json
+    import pickle
+    from pathlib import Path
+
+    P = Path(play_dir)
+    if identity is None:
+        f = P / "identity_resolved.pkl"
+        identity = pickle.load(open(f, "rb")) if f.exists() else {}
+    if proposal is None:
+        f = P / "pair_proposal.json"
+        proposal = json.loads(f.read_text()) if f.exists() else {}
+    out: set = set()
+    for key in ("merged", "roles"):
+        out |= {int(k) for k in (identity.get(key) or {})}
+    for by_cam in (identity.get("stitch") or {}).values():
+        out |= {int(k) for k in by_cam} | {int(v) for v in by_cam.values()}
+    for r in proposal.get("proposals") or []:
+        out |= {int(r[k]) for k in ("own_id", "other_id") if r.get(k) is not None}
+    return out
+
+
 def _keys(df: pd.DataFrame):
     b = df[list(BOX_COLS)].to_numpy(float).round(2)
     return list(zip(df["cam"].astype(str), df["frame"].astype(int), map(tuple, b)))
@@ -79,6 +128,17 @@ def relabel_keypoints(kdf: pd.DataFrame, mapping: dict):
 
 
 KEYPOINT_TABLES: tuple = ("keypoints_2d.parquet", "keypoints_2d_ft2.parquet")
+
+
+def keypoint_tables(play_dir, *, names: tuple = KEYPOINT_TABLES) -> list:
+    """The keypoint tables of ``play_dir`` that exist, as paths, in ``names`` order (pretrained first). For the
+    relabelling stages that move ids by a rule of their own (08m, 08o, 08s, 08t, 08u) rather than through
+    relabel_keypoint_tables, whose backup names they do not share: each applies its move to every table listed
+    here, because pipeline_play.sh feeds keypoints_2d_ft2.parquet to the triangulation and the fits whenever it
+    exists. Until 2026-12-16 those five rewrote keypoints_2d.parquet alone, leaving the ft2 table on the old ids."""
+    from pathlib import Path
+
+    return [Path(play_dir) / n for n in names if (Path(play_dir) / n).exists()]
 
 
 def relabel_keypoint_tables(play_dir, mapping: dict, suffix: str, *, names: tuple = KEYPOINT_TABLES) -> list:

@@ -54,6 +54,58 @@ def test_assemble_still_fails_loud_on_long_interior_gap():
         assemble_track_from_results(results, width=1920, height=1080, max_gap=2)
 
 
+def _sideline_results(T=90, seed=0, gaps=()):
+    """Per-frame solves of a smoothly panning, zooming sideline tripod camera, each with independent
+    rotation (0.03 deg) and focal (0.4 %) noise; ``None`` on the frames in ``gaps``. Returns
+    (results, truth K, R, centre)."""
+    from nfl_gsplat.calibration.solve_pnp import CalibrationResult
+    from nfl_gsplat.calibration.track_interp import _so3_exp
+
+    rng = np.random.default_rng(seed)
+    C = np.array([0.0, -75.0, 22.0])
+    res, Ks, Rs = [], [], []
+    for i in range(T):
+        tgt = np.array([-20.0 + 0.12 * i, 3.0 * np.sin(i / 25.0), 0.0])
+        fwd = (tgt - C) / np.linalg.norm(tgt - C)
+        right = np.cross(fwd, [0.0, 0.0, 1.0])
+        right /= np.linalg.norm(right)
+        R = np.stack([right, np.cross(fwd, right), fwd])
+        f = 3500.0 * np.exp(0.003 * i)
+        Ks.append(np.array([[f, 0, 960.0], [0, f, 540.0], [0, 0, 1]]))
+        Rs.append(R)
+        Rn = _so3_exp(np.radians(0.03) * rng.standard_normal((1, 3)))[0] @ R
+        fn = f * np.exp(0.004 * rng.standard_normal())
+        res.append(None if i in gaps else CalibrationResult(
+            intrinsics=CameraIntrinsics(fn, fn, 960, 540, 1920, 1080), pose=CameraPose(R=Rn, t=-Rn @ C),
+            rms_px=1.0, num_correspondences=8, refined_with_ba=True))
+    return res, np.array(Ks), np.array(Rs), C
+
+
+def test_assemble_ptz_beats_the_raw_and_one_euro_tracks():
+    from nfl_gsplat.calibration.ptz_path import _centres, ground_slide_px
+
+    gaps = (20, 21, 22, 50, 88, 89)
+    res, Ks, Rs, C = _sideline_results(gaps=gaps)
+    truth = CameraTrack(K=Ks, R=Rs, t=-Rs @ C, conf=np.ones(len(res)), width=1920, height=1080)
+    raw, euro, ptz = (assemble_track_from_results(res, width=1920, height=1080, smooth=m)
+                      for m in (False, True, "ptz"))
+    # measured: raw 3.35 px, one-euro 28.5 px (its pan lag), ptz 1.51 px
+    slide = {k: np.median(ground_slide_px(tr, truth)) for k, tr in (("raw", raw), ("euro", euro), ("ptz", ptz))}
+    assert slide["ptz"] < slide["raw"] / 2 and slide["ptz"] < slide["euro"]
+    assert np.array_equal(ptz.conf, raw.conf) and (ptz.conf[list(gaps)] == 0).all()
+    assert np.allclose(_centres(ptz), _centres(ptz)[0]) and np.linalg.norm(_centres(ptz)[0] - C) < 0.5
+    inner = [20, 21, 22, 50]                                       # interior gaps: on the true path
+    assert ground_slide_px(ptz, truth, frames=inner).max() < slide["raw"]       # 0.8-1.6 px
+    euro_again = assemble_track_from_results(res, width=1920, height=1080, smooth="one_euro")
+    assert np.array_equal(euro_again.R, euro.R) and np.array_equal(euro_again.K, euro.K)
+
+
+def test_assemble_refuses_an_unknown_smoother():
+    res, *_ = _sideline_results(T=6)
+    with pytest.raises(ValueError, match="ptz"):
+        assemble_track_from_results(res, width=1920, height=1080, smooth="kalman")
+
+
 def test_assemble_smooths_jitter():
     rng = np.random.default_rng(0)
     res = [_res(2600 + rng.normal(0, 30), 20 + rng.normal(0, 0.5)) for _ in range(20)]
