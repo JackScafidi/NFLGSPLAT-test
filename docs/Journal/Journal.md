@@ -1,6 +1,6 @@
 ---
 type: index
-updated: 2026-12-02
+updated: 2026-12-16
 ---
 
 # Journal
@@ -12,6 +12,7 @@ New note: copy [the template](../Templates/journal-entry.md).
 
 | Date | Entry |
 | --- | --- |
+| 2026-12-16 | [The swarm PRs merged](2026-12-16-swarm-prs-merged.md) |
 | 2026-12-15 | [Codebase review before play 1 runs here](2026-12-15-codebase-review.md) |
 | 2026-12-02 | [Play data format: built, and its questions settled](2026-12-02-play-data-format-built.md) |
 | 2026-11-30 | [Remote runs: built, and proven with stand-in jobs](2026-11-30-remote-runs-built.md) |

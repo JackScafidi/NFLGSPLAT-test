@@ -1,7 +1,7 @@
 ---
 type: findings
 topic: pipeline-and-versions
-notes: 17
+notes: 18
 ---
 
 # Pipeline runs and versions
@@ -33,6 +33,9 @@ where. Word counts are of the original text.
 | 2026-09-25 | [v113, v114 and v115](pipeline-and-versions/2026-09-25-v113-v114-and-v115.md) | 1005 |
 | 2026-09-25 | [v116, two placement fixes measured, and the pause](pipeline-and-versions/2026-09-25-v116-two-placement-fixes-measured-and-the-pause.md) | 1040 |
 | 2026-09-25 | [v117b to v122 and the deadline deliverables](pipeline-and-versions/2026-09-25-v117b-to-v122-and-the-deadline-deliverables.md) | 1067 |
-| 2026-12-15 | [Codebase review before play 1 runs here](pipeline-and-versions/2026-12-15-codebase-review-before-play-1-runs-here.md) | 1027 |
-| 2026-12-16 | [Wider review: what was fixed, and what is still open](pipeline-and-versions/2026-12-16-wider-review-and-fixes.md) | 703 |
-| 2026-12-16 | [Second look at the swarm PR review: what to accept and reject](pipeline-and-versions/2026-12-16-second-look-at-the-swarm-pr-review.md) | 687 |
+| 2026-12-15 | [Codebase review before play 1 runs here](pipeline-and-versions/2026-12-15-codebase-review-before-play-1-runs-here.md) | 1027 |
+
+| 2026-12-16 | [Wider review: what was fixed, and what is still open](pipeline-and-versions/2026-12-16-wider-review-and-fixes.md) | 703 |
+
+| 2026-12-16 | [Second look at the swarm PR review: what to accept and reject](pipeline-and-versions/2026-12-16-second-look-at-the-swarm-pr-review.md) | 734 |
+| 2026-12-16 | [The swarm PRs merged, in five integration PRs](pipeline-and-versions/2026-12-16-swarm-prs-merged.md) | 436 |

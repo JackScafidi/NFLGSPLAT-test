@@ -45,7 +45,8 @@ footage.
 
 ## Minor defects found in approved PRs
 
-Reported by Gemini, not verified; none blocks a merge.
+Reported by Gemini; all four confirmed by a third review and fixed on their branches before merging
+(#69 `22eadbb`, #71 `cfe45bd`, #76 `41a53b6`, #17 `6bf2cc8`).
 
 - #69: with `prefilter=True` and a fractional level, the warp can sample black along the outer
   border (`field/footage_texture.py:187`).
@@ -55,8 +56,9 @@ Reported by Gemini, not verified; none blocks a merge.
 
 ## Not checked twice
 
-Taken on the first review's word and green CI: #27, #28, #47, #79 to #82, #84 (skimmed), and top
-issues 4 to 7. #72 and #83 were checked only for being off by default. For the removals (#36 to
+Taken on the first review's word and green CI at first: #27, #28, #47, #79 to #82, #84, and top
+issues 4 to 7. A third review (Sonnet agents, checked by Opus) then approved #27, #28, #47, #84 and
+#79 to #82 by reading the code. #72 and #83 were checked only for being off by default. For the removals (#36 to
 #43), a search also found no live reference to a deleted file.
 
 ## Decisions for the owner
@@ -73,7 +75,7 @@ branch's last commit.
 
 ## In the code today
 
-None of the swarm PRs is merged.
+All merged on 2026-12-16 except #29 and #63 (held for their play-1 checks): [the merge](2026-12-16-swarm-prs-merged.md).
 
 ## Related
 

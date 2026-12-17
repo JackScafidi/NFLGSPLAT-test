@@ -40,7 +40,7 @@ New note: copy [the template](../Templates/decision.md).
 | [0027](0027-play-data-choices.md) | Play data choices: unseen men, names, events, the ball and arms | accepted | 2026-11-30 |
 | [0028](0028-play-data-format-questions.md) | Play data format: what Measured means, the error number, gaze | accepted | 2026-12-02 |
 | [0029](0029-wiki-lookup.md) | A lookup in CLAUDE.md, and a shorter STATE.md | accepted | 2026-12-11 |
-| [0030](0030-one-source-for-game-facts.md) | One source for a play's game facts (`meta.yaml`), no team or week defaults | proposed | 2026-12-15 |
+| [0030](0030-one-source-for-game-facts.md) | One source for a play's game facts (`meta.yaml`), no team or week defaults | accepted | 2026-12-15 |
 | [0031](0031-commit-and-push-without-asking.md) | Commit and push without asking; still a branch and a PR | accepted | 2026-12-15 |
 | [0032](0032-who-writes-and-who-reviews-code.md) | Gemini writes base code, Sonnet codes, Opus reviews | accepted | 2026-12-15 |
 | [0033](0033-long-runs-across-usage-limits.md) | Long unattended work runs across both usage limits | accepted | 2026-12-16 |
