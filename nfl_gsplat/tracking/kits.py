@@ -27,7 +27,8 @@ def kit_margins(det: dict, video) -> tuple[dict, tuple[float, float]]:
     """``det``: ``{frame: boxes [N, 4]}`` for one camera. Returns
     ``({frame: margins [N]}, (centre_lo, centre_hi))`` -- the signed,
     centre-gap-normalised distance of each box's torso saturation from the
-    camera's split midpoint (NaN unknown). Reads the video once."""
+    camera's split midpoint (NaN unknown). Reads the video once, front to back up to
+    the last frame in ``det`` (``torso_colours.frames_in_order``), with no per-frame seek."""
     frames, boxes = [], []
     for f in sorted(det):
         for b in det[f]:

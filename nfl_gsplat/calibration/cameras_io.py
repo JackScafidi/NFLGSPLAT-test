@@ -15,6 +15,7 @@ import numpy as np
 
 from nfl_gsplat.errors import SetupError
 from nfl_gsplat.utils.geometry import CameraIntrinsics, CameraPose
+from nfl_gsplat.utils.io import atomic_npz
 
 
 @dataclass(frozen=True)
@@ -41,9 +42,11 @@ class CameraTrack:
 
 
 def write_camera_track(path: Path | str, tracks: dict[str, CameraTrack], *, fps: float) -> Path:
-    """Write all cameras to a single cameras.npz."""
+    """Write all cameras to a single cameras.npz, atomically: refine, shift, the
+    endzone re-solve and 08l each rewrite the file every later stage reads."""
     path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.suffix != ".npz":
+        path = path.with_name(path.name + ".npz")      # np.savez's own rule, kept for callers
     arrays: dict[str, np.ndarray] = {
         "cams": np.array(list(tracks.keys())),
         "fps": np.array(float(fps)),
@@ -54,7 +57,7 @@ def write_camera_track(path: Path | str, tracks: dict[str, CameraTrack], *, fps:
         arrays[f"{cam}_t"] = tr.t.astype(np.float64)
         arrays[f"{cam}_conf"] = tr.conf.astype(np.float64)
         arrays[f"{cam}_wh"] = np.array([tr.width, tr.height], dtype=np.int64)
-    np.savez(path, **arrays)
+    atomic_npz(path, **arrays)
     return path
 
 

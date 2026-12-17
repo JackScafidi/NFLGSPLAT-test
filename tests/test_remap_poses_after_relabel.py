@@ -31,12 +31,33 @@ def test_an_endzone_only_intrusion_leaves_the_sideline_pose_alone():
     # 08u moved only the endzone row: the pose at that frame belongs to the sideline man and must not move
     before = pd.DataFrame([("sideline", 30, 1, 7), ("endzone", 15, 2, 7)], columns=COLS)
     after = pd.DataFrame([("sideline", 30, 1, 7), ("endzone", 15, 2, 21)], columns=COLS)
-    m = remap.relabel_map(before, after, offset=-15)
-    assert m == {(30, 7): 21} or m == {}, m
-    # documented: with no sideline relabel the endzone's carries; a caller who wants the pose to stay
-    # must have the sideline row present and unchanged, which it is here -- so the sideline entry wins
-    # only when it CHANGED. That is the intended asymmetry; assert the sideline-unchanged case explicitly:
-    assert (30, 7) not in m or m[(30, 7)] == 21
+    assert remap.relabel_map(before, after, offset=-15) == {}
+
+
+def test_an_unchanged_sideline_row_overrides_an_endzone_relabel():
+    """Code review 2026-12-16: unchanged rows were filtered out BEFORE sideline-wins, so a sideline row that stayed on
+    id 7 could not override 08u moving only the endzone row to 99; the map gave {(100, 7): 99} and the man on 7 lost
+    his fitted pose (default-posed) while the endzone intruder fragment wore it."""
+    before = pd.DataFrame([("sideline", 100, 1, 7), ("endzone", 85, 2, 7)], columns=COLS)     # endzone 85 = timeline 100
+    after = pd.DataFrame([("sideline", 100, 1, 7), ("endzone", 85, 2, 99)], columns=COLS)
+    assert remap.relabel_map(before, after, offset=-15) == {}
+
+
+def test_an_endzone_only_intrusion_keeps_the_pose_on_the_sideline_man(tmp_path):
+    """End to end on the case above: the record stays under 7 and nothing is carried to the intruder's 99."""
+    import pickle
+    import subprocess
+
+    before = pd.DataFrame([("sideline", 100, 1, 7), ("endzone", 85, 2, 7)], columns=COLS)
+    after = pd.DataFrame([("sideline", 100, 1, 7), ("endzone", 85, 2, 99)], columns=COLS)
+    before.to_parquet(tmp_path / "tracks.before.parquet"); after.to_parquet(tmp_path / "tracks.parquet")
+    (tmp_path / "clip_offset.json").write_text('{"offset": -15}')
+    pickle.dump({"cam": "fused", "frames": {100: {7: {"tag": "sideline-man"}}}}, open(tmp_path / "poses_refit.json", "wb"))
+    script = Path(__file__).resolve().parents[1] / "scripts" / "08v_remap_poses_after_relabel.py"
+    subprocess.run([sys.executable, str(script), "--play-dir", str(tmp_path), "--before", "tracks.before.parquet", "--apply"],
+                   check=True, capture_output=True)
+    out = pickle.load(open(tmp_path / "poses_refit.json", "rb"))["frames"]
+    assert out[100] == {7: {"tag": "sideline-man"}}
 
 
 def test_unlinked_and_unchanged_rows_are_ignored():

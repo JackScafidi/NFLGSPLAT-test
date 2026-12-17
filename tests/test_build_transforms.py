@@ -64,3 +64,27 @@ def test_all_unverified_fails_loud():
         frames = [(i, Path(tmp) / f"r00_{i:06d}.png") for i in range(2)]
         with pytest.raises(SetupError, match="unverified"):
             build_transforms_json({"endzone": track}, {"endzone": frames}, out)
+
+
+def test_each_frame_keeps_its_own_intrinsics():
+    """nerfstudio's dataparser uses a top-level fl_x/fl_y/cx/cy/w/h for every
+    frame whenever the key is present. A zooming clip must therefore carry each
+    frame's focal on the frame and none at the top level, or every frame trains
+    with frame 0's focal."""
+    K = np.array([[[1000.0, 0, 960], [0, 1000.0, 540], [0, 0, 1]],
+                  [[2500.0, 0, 950], [0, 2490.0, 530], [0, 0, 1]]])
+    track = CameraTrack(K=K, R=np.tile(np.eye(3), (2, 1, 1)), t=np.zeros((2, 3)),
+                        conf=np.ones(2), width=1920, height=1080)
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp) / "transforms.json"
+        frames = [(i, Path(tmp) / f"r00_{i:06d}.png") for i in range(2)]
+        build_transforms_json({"sideline": track}, {"sideline": frames}, out,
+                              seed_ply_name=None)
+        got = json.loads(out.read_text())
+    assert not {"fl_x", "fl_y", "cx", "cy", "w", "h"} & got.keys()
+    assert got["camera_model"] == "OPENCV"
+    by_idx = {int(Path(f["file_path"]).stem.split("_")[-1]): f for f in got["frames"]}
+    for i in (0, 1):
+        fr = by_idx[i]
+        assert (fr["fl_x"], fr["fl_y"], fr["cx"], fr["cy"]) == (K[i, 0, 0], K[i, 1, 1], K[i, 0, 2], K[i, 1, 2])
+        assert (fr["w"], fr["h"], fr["camera_model"]) == (1920, 1080, "OPENCV")

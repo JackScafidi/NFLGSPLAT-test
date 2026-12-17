@@ -7,6 +7,8 @@ play: play 1 unless it says otherwise
 
 # Play 2's right edge, appearance, joints from geometry, exclusions
 
+> **Corrected later:** the appearance fit's "gain over the plain median ~0" is not a clean measurement. 05i fits both cameras, and its endzone observations missed the body: on play 1 the endzone camera put the players 40-60 px off them until 08l (2026-09-09), and 05i reads the endzone camera and video at the timeline frame instead of frame + clip offset (play 1: -15 frames, 0.25 s, so a player running 4-8 m/s is 1-2 m from his own pixels), which it never corrected. See [The endzone camera was never on its paint; the clips are 15 frames apart](../cameras-and-sync/2026-09-09-the-endzone-camera-was-never-on-its-paint-the-clips-are-15.md). The uniforms decision stands on the look; 05i was removed on 2026-12-16.
+
 Moved word for word. [Pipeline runs and versions](../pipeline-and-versions.md) · part 2 of 3 of one long entry · [before](2026-09-04-current-state-on-4-september-two-plays-end-to-end-field-frame.md) · [after](2026-09-05-play-3-diagnosis-gates-that-lied-by-omission-the-renderer.md) · [untouched original](../../Archive/findings-2026-09/pipeline-and-versions.md)
 
 **Play 2's right-edge column (2026-09-05).** Not one lineage at several
