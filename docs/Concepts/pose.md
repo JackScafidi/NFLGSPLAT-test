@@ -20,7 +20,7 @@ Each body's joints: 2D keypoints in both views, triangulated where both see the 
 
 ## Where in the code
 
-- `nfl_gsplat/pose/`: `triangulate.py`, `refit_fused.py`, `fit_mono2d.py`, `pose_prior.py`, `keypoint_filter.py`, `infill.py`
+- `nfl_gsplat/pose/`: `triangulate.py`, `refit_fused.py`, `fit_mono2d.py`, `pose_prior.py`, `keypoint_filter.py`
 - `scripts/05c`, `05m`, `05n`, `05f`, `05p`, `05r`, `09h_finetune_pose.py`
 
 ## Notes

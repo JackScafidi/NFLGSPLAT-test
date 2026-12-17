@@ -189,19 +189,6 @@ def test_an_id_unseen_for_long_dedupes_at_the_plain_radius():
     assert sorted(s.pid for s in out.states[5]) == [1, 2]
 
 
-def test_relabel_merges_fragments_under_the_stitch_map():
-    ground = {0: {1: np.array([0.0, 0.0]), 5: np.array([9.0, 9.0])},
-              1: {2: np.array([0.2, 0.0]), 5: np.array([9.1, 9.0])}}
-    views = {0: {1: ("sideline",), 5: ("endzone", "sideline")}, 1: {2: ("endzone",), 5: ("sideline",)}}
-    poses = {1: {0: ("bp1", "go1", "b1", "sideline")}, 2: {0: ("bp2", "go2", "b2", "fused"),
-                                                          1: ("bp2b", "go2b", "b2", "sideline")}}
-    g, v, p, members = tl.relabel(ground, views, poses, {2: 1})
-    assert sorted(g[1]) == [1, 5] and np.allclose(g[1][1], [0.2, 0.0])
-    assert v[1][1] == ("endzone",) and v[0][5] == ("endzone", "sideline")
-    assert p[1][0][3] == "fused" and p[1][1][3] == "sideline"      # fused wins the collision
-    assert members == {1: [1, 2], 5: [5]}
-
-
 def test_place_from_refit_moves_two_view_bodies_to_the_refit_translation():
     from nfl_gsplat.render.play_timeline import place_from_refit
 
@@ -1185,16 +1172,6 @@ def test_tilt_limit_follows_the_nearest_records_source():
         return np.degrees(np.arccos(tl.body_up(s.global_orient)[2]))
     assert abs(tilt(per, 0) - 50) < 1.0 and abs(tilt(per, 20) - 35) < 1.0       # the one-view frame clamps
     assert abs(tilt(whole, 20) - 50) < 1.0                                        # the old way: the first record's source for all
-
-
-def test_apply_infill_swaps_only_the_poses_the_file_carries():
-    def rec(v):
-        return (np.full((21, 3), v), np.zeros(3), np.zeros(10), "fused")
-    poses = {9: {480: rec(0.1), 482: rec(0.2)}, 6: {480: rec(0.3)}}
-    infill = {9: {482: np.full((21, 3), 9.0)}, 77: {500: np.zeros((21, 3))}}
-    out, n = tl.apply_infill(poses, infill)
-    assert n == 1 and np.allclose(out[9][482][0], 9.0) and np.allclose(out[9][480][0], 0.1) and np.allclose(out[6][480][0], 0.3)
-    assert out[9][482][3] == "fused" and 77 not in out
 
 
 def test_a_short_fragment_whose_box_sits_inside_another_ids_box_is_a_rider_whatever_its_placement():

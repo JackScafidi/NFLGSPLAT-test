@@ -97,11 +97,12 @@ def test_build_transforms_json_structure(tmp_path: Path):
 
     data = read_json(out_json)
     assert data["camera_model"] == "OPENCV"
-    assert data["w"] == FIXTURE_WIDTH and data["h"] == FIXTURE_HEIGHT
+    assert not {"fl_x", "fl_y", "cx", "cy", "w", "h"} & data.keys()   # nerfstudio would use them for every frame
     assert len(data["frames"]) == T_s + T_e
     # Per-frame intrinsics must be present.
     for fr in data["frames"]:
         assert {"fl_x", "fl_y", "cx", "cy", "w", "h", "transform_matrix", "file_path"} <= fr.keys()
+        assert (fr["w"], fr["h"]) == (FIXTURE_WIDTH, FIXTURE_HEIGHT)
         # POSIX-style relative path, rooted at transforms.json's directory.
         assert "\\" not in fr["file_path"]
         assert fr["file_path"].startswith("frames/")

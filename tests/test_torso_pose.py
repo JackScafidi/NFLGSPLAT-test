@@ -26,7 +26,7 @@ def test_the_polygon_reads_the_jersey_not_the_pants():
     df = pd.DataFrame([{"frame": 0, "track_id": 7, "bbox_x1": 10, "bbox_y1": 5, "bbox_x2": 90, "bbox_y2": 95}])
 
     class _Cap:                                                  # a one-frame stand-in for cv2.VideoCapture
-        def set(self, *a):
+        def isOpened(self):
             return True
 
         def read(self):

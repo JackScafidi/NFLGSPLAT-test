@@ -36,7 +36,6 @@ In run order. "Clears" lists the markers a stage deletes when it runs. "Verdict"
 | endzone | N | 08 `--sideline-from`, then 08b | always | pose_s, pose_e, identity, keypoints, tri, fuse, refit, refit_ez, hifi, render; deletes both pose files | grep |
 | check | N | 08d `--los-yards` | always | | exit code; "MISMATCH" fails; "DISAGREE" passes only if numerals are within 0.95 to 1.05 and the line of scrimmage matched |
 | endzone_paint | N | 08l `--apply` | always | | grep |
-| endzone_track | N | 08h | `ENDZONE_TRACK=1` | | "wrote" or a measured refusal passes |
 | link | N | 08b `--cameras --pairing track` | always | pose_s, pose_e, identity, keypoints, tri, refit, refit_ez | grep |
 | split | N | 08k | always | | grep |
 | field | N | 05l | always | | grep |
@@ -64,7 +63,7 @@ In run order. "Clears" lists the markers a stage deletes when it runs. "Verdict"
 
 `N` is nflgsplat, `S` is smplx312. The fits (tri, refit_mono, refit_ez) read `keypoints_2d_ft2.parquet` when it exists, else `keypoints_2d.parquet`.
 
-Per-play inputs that are environment variables today: `RED`, `WHITE`, `OFFENCE`, `KICKING`, `SEED_FROM`, `GRID_PX`, `ENDZONE_WEIGHT`, `ONE_VIEW`, `PAIR_ADDITIONS_ONLY`, `CUT_TO_FRAME`, `LIVE_LO`, `END_LIVE`, `GAIT`, plus the four opt-in flags above.
+Per-play inputs that are environment variables today: `RED`, `WHITE`, `OFFENCE`, `KICKING`, `SEED_FROM`, `GRID_PX`, `ENDZONE_WEIGHT`, `ONE_VIEW`, `PAIR_ADDITIONS_ONLY`, `CUT_TO_FRAME`, `LIVE_LO`, `END_LIVE`, `GAIT`, plus the three opt-in flags above.
 
 ## Proposed design
 
@@ -105,7 +104,7 @@ Hashing the two clips on every run is slow, so inputs are keyed on size and modi
 A stage passes when every command exits 0, every declared output exists, and its check (if any) passes. The grep verdicts move into the scripts:
 
 - A script exits non-zero when it fails. Many already print "Error" and carry on; each is fixed as the runner takes it over.
-- A measured refusal is not a failure. 08e "did not lower", 08h's refusal, 08f's refusal and 08r's "no proposal survived" each exit 0 and write a small JSON verdict the runner logs.
+- A measured refusal is not a failure. 08e "did not lower", 08f's refusal and 08r's "no proposal survived" each exit 0 and write a small JSON verdict the runner logs.
 - `check`'s two-of-three rule moves into 08d itself.
 - 08t's fixpoint loop moves into 08t (`--until-fixpoint`).
 
