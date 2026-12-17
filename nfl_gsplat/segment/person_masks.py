@@ -33,11 +33,12 @@ module only stores, reads and resolves them, so it needs neither torch nor weigh
 """
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
+
+from nfl_gsplat.utils.io import atomic_npz
 
 CACHE_VERSION: int = 1
 # Logit margin below which the best owner of a pixel is not trusted (SAM logits are log-odds; 1.0 is
@@ -191,15 +192,13 @@ class MaskCache:
         bits = np.packbits(np.concatenate(chunks)) if chunks else np.zeros(0, np.uint8)
         path = self.path(fm.cam, fm.frame)
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(path.stem + ".tmp.npz")
-        np.savez_compressed(
-            tmp, pid=np.asarray(pids, np.int64),
+        atomic_npz(
+            path, compressed=True, pid=np.asarray(pids, np.int64),
             origin=np.asarray([[m.x0, m.y0] for m in ms], np.int32).reshape(-1, 2),
             size=np.asarray([m.mask.shape for m in ms], np.int32).reshape(-1, 2),
             score=np.asarray([m.score for m in ms], np.float32), bits=bits,
             offsets=np.asarray(offsets, np.int64), shape=np.asarray(fm.shape, np.int32),
             model=np.asarray(fm.model), version=np.asarray(CACHE_VERSION))
-        os.replace(tmp, path)
         return path
 
     def read(self, cam: str, frame: int) -> FrameMasks | None:

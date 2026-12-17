@@ -20,6 +20,7 @@ DIRECT = re.compile(r"pickle\.dump\(|\.to_parquet\(|np\.savez(_compressed)?\(")
 ALLOWED = {
     "nfl_gsplat/utils/io.py": "the atomic writers themselves",
     "scripts/05c_pose_play.py": "its checkpoint is sharded and atomic on its own",
+    "nfl_gsplat/play_data/io.py": "play_data.write commits its whole file set all or nothing on its own",
     "scripts/03d_resolve_identity.py": "retired single-clip bring-up stage, not in pipeline_play.sh",
 }
 

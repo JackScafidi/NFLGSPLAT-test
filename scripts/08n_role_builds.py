@@ -27,6 +27,7 @@ from nfl_gsplat.identity.roles import (POSITION_BUILDS, apply_role_builds, assig
 from nfl_gsplat.render.play_timeline import ankle_ground, ground_positions
 from nfl_gsplat import settings
 from nfl_gsplat.errors import SetupError
+from nfl_gsplat.utils.io import atomic_pickle
 
 
 def main() -> None:
@@ -115,8 +116,7 @@ def main() -> None:
     blob["roles"] = {int(k): v for k, v in roles.items()}
     # the render needs the line of scrimmage too: a body far BEHIND the offence is an official
     blob["line_of_scrimmage"] = {"x": float(los), "sign": float(sign), "y_centre": float(yc), "snap": int(snap)}
-    with open(ident_path, "wb") as fh:
-        pickle.dump(blob, fh)
+    atomic_pickle(blob, ident_path)
     print(f"wrote {ident_path} (original in {backup.name})")
 
 

@@ -28,6 +28,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from nfl_gsplat import settings  # noqa: E402
+from nfl_gsplat.utils.io import atomic_pickle  # noqa: E402
 from nfl_gsplat.calibration.cameras_io import load_camera_track  # noqa: E402
 from nfl_gsplat.pose.forward_kinematics import load_smplx_skeleton  # noqa: E402
 from nfl_gsplat.pose.keypoint_filter import reject_outliers  # noqa: E402
@@ -120,10 +121,7 @@ def main() -> None:
     out_blob["legs"] = {"source": "05x leg refit", "players": [int(p) for p in st["pid"]],
                         "contacts": contacts is not None, "config": asdict(cfg)}
     out = args.out or P / "poses_refit_legs.json"
-    tmp = out.with_suffix(".json.tmp")
-    with open(tmp, "wb") as fh:
-        pickle.dump(out_blob, fh)
-    tmp.replace(out)
+    atomic_pickle(out_blob, out)
     print(f"refit the legs of {len(st)} players ({len(skipped)} skipped) in {time.time() - t0:.0f} s")
     print(f"leg reprojection p50 {st['reproj_px_before'].median():.1f} -> {st['reproj_px_after'].median():.1f} px; "
           f"planted-ankle slide p50 {100 * st['skate_m_before'].median():.1f} -> "

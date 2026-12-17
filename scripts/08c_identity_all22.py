@@ -38,6 +38,7 @@ from nfl_gsplat.errors import SetupError
 from nfl_gsplat.identity.merge_cameras import PlayerIdentity
 from nfl_gsplat.identity.names import is_named
 from nfl_gsplat import settings
+from nfl_gsplat.utils.io import atomic_parquet, atomic_pickle
 from nfl_gsplat.utils.logging import get_logger
 
 _LOG = get_logger(__name__)
@@ -187,7 +188,7 @@ def main() -> None:
         print("kit split by saturation votes: " + ", ".join(
             f"{cam} centres {lo:.0f}/{hi:.0f}" for cam, (lo, hi) in centres.items())
             + f"; {int((before != df['team']).sum())} of {len(df)} detections relabelled")
-        df.to_parquet(play / "tracks_identity.parquet", index=False)
+        atomic_parquet(df, play / "tracks_identity.parquet", index=False)
     else:
         df = pd.read_parquet(play / "tracks.parquet")
         df = df[df["track_id"] >= 0].reset_index(drop=True)
@@ -217,7 +218,7 @@ def main() -> None:
         df = vote_jersey_numbers(df, videos, cfg, facing_of=facing_of)
         df = assign_identity_columns(df, crop_provider(videos), season=args.season,
                                      team_by_key=votes)
-        df.to_parquet(play / "tracks_identity.parquet", index=False)
+        atomic_parquet(df, play / "tracks_identity.parquet", index=False)
     read = df.groupby(id_col)["jersey_number_ocr"].agg(
         lambda s: int(s[s >= 0].mode().iloc[0]) if (s >= 0).any() else -1)
     print(f"OCR: {(read >= 0).sum()} of {len(read)} global ids got a number")
@@ -393,8 +394,7 @@ def main() -> None:
         print(f"   one player, one avatar: {len(demoted)} ids lost a name shared with an overlapping id: "
               + ", ".join(f"id {g} #{j} {n} (kept {k})" if k is not None else f"id {g} #{j} {n} (tie, neither)"
                           for g, j, n, k in demoted)[:500])
-    pickle.dump({"merged": merged, "stitch": {}},
-                open(play / "identity_resolved.pkl", "wb"))
+    atomic_pickle({"merged": merged, "stitch": {}}, play / "identity_resolved.pkl")
     if specialists:
         print("   not on the field on a scrimmage down (--kicking-play to allow): "
               + ", ".join(f"id {g} #{j} {n} ({p})" for g, j, n, p in specialists)[:300])

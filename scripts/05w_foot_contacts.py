@@ -30,6 +30,7 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from nfl_gsplat.calibration.cameras_io import load_camera_track  # noqa: E402
 from nfl_gsplat.errors import SetupError  # noqa: E402
+from nfl_gsplat.utils.io import atomic_parquet  # noqa: E402
 from nfl_gsplat.pose.contacts import (SMPLX_ANKLE, ContactConfig, ankle_plane_tracks,  # noqa: E402
                                       body_path_from_plane, body_speed_from_xy, detect_contacts, planted_share)
 from nfl_gsplat.pose.keypoint_filter import reject_outliers  # noqa: E402
@@ -87,9 +88,7 @@ def main() -> None:
     body_xy = body_path_from_plane(plane)
     contacts = detect_contacts(plane, body_xy=body_xy, heights=heights, cfg=cfg)
     out = args.out or P / "contacts.parquet"
-    tmp = out.with_suffix(".parquet.tmp")
-    contacts.to_parquet(tmp, index=False)
-    tmp.replace(out)
+    atomic_parquet(contacts, out, index=False)
     speeds = {pid: body_speed_from_xy(sorted(p), np.array([p[f] for f in sorted(p)]), half_window=cfg.half_window)
               for pid, p in body_xy.items()}
     share = planted_share(contacts, speeds, moving_m=1.5 / fps)          # moving = over 1.5 m/s

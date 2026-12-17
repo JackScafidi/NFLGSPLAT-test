@@ -33,6 +33,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from nfl_gsplat import settings  # noqa: E402
+from nfl_gsplat.utils.io import atomic_pickle  # noqa: E402
 from nfl_gsplat.calibration.cameras_io import load_camera_track  # noqa: E402
 from nfl_gsplat.pose.keypoint_filter import reject_outliers  # noqa: E402
 from nfl_gsplat.pose.leg_refit import contact_matrix, keypoint_lookup, observations_for  # noqa: E402
@@ -86,10 +87,7 @@ def camera_fps(cameras_npz: Path) -> float:
 
 
 def write_atomic(obj, out: Path) -> None:
-    tmp = out.with_suffix(out.suffix + ".tmp")
-    with open(tmp, "wb") as fh:
-        pickle.dump(obj, fh)
-    tmp.replace(out)
+    atomic_pickle(obj, out)
 
 
 def main() -> None:

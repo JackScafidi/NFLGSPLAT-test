@@ -51,6 +51,7 @@ from nfl_gsplat.errors import SetupError  # noqa: E402
 from nfl_gsplat.identity.fragments import kit_teams, team_from_kit, unnamed_identity  # noqa: E402
 from nfl_gsplat.render.play_timeline import ankle_ground, clip_offset, ground_positions  # noqa: E402
 from nfl_gsplat.tracking.relabel import cached_ids, fresh_id, keypoint_tables  # noqa: E402
+from nfl_gsplat.utils.io import atomic_parquet, atomic_pickle  # noqa: E402
 
 CTRL_M: float = 0.95
 MIN_RUN: int = 4
@@ -194,10 +195,10 @@ def main() -> None:
     shutil.copy2(tp, tp.with_suffix(".parquet.pre08u"))
     for f in (kp, *others):
         shutil.copy2(f, f.with_suffix(".parquet.pre08u"))
-    raw.to_parquet(tp, index=False)
-    keys.to_parquet(kp, index=False)
+    atomic_parquet(raw, tp, index=False)
+    atomic_parquet(keys, kp, index=False)
     for f, o in others.items():
-        o.to_parquet(f, index=False)
+        atomic_parquet(o, f, index=False)
         print(f"wrote {f} (backup .pre08u)")
     print(f"wrote {tp} and {kp} (backups .pre08u); {moved_total} track rows moved")
 
@@ -215,7 +216,7 @@ def main() -> None:
             n_ident += 1
         shutil.copy2(ip, ip.with_suffix(".pkl.pre08u"))
         blob["merged"] = merged
-        pickle.dump(blob, open(ip, "wb"))
+        atomic_pickle(blob, ip)
         print(f"wrote {ip} (backup .pre08u); {n_ident} fragment identities, unnamed, team from kit colour")
 
 

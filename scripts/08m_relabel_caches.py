@@ -21,6 +21,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from nfl_gsplat.utils.io import atomic_parquet, atomic_pickle
 from nfl_gsplat.tracking.relabel import (assert_numpy1_for_pickles, id_map_by_boxes, keypoint_tables,
                                          relabel_keypoints, relabel_pose_cache)
 
@@ -47,7 +48,7 @@ def main() -> None:
             shutil.copy(kp, backup)
         kdf = pd.read_parquet(kp)
         out, dropped = relabel_keypoints(kdf, mapping)
-        out.to_parquet(kp, index=False)
+        atomic_parquet(out, kp, index=False)
         print(f"keypoints ({kp.name}): {len(out)} rows written, {dropped} dropped (no box in the tracks)")
 
     for cam in ("sideline", "endzone"):
@@ -60,8 +61,7 @@ def main() -> None:
         blob = pickle.load(open(path, "rb"))
         out, dropped = relabel_pose_cache(blob, mapping, cam)
         n = sum(len(r) for r in out["frames"].values())
-        with open(path, "wb") as fh:
-            pickle.dump(out, fh)
+        atomic_pickle(out, path)
         print(f"poses_{cam}: {n} records written, {dropped} dropped")
 
 

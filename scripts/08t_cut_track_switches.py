@@ -44,6 +44,7 @@ from nfl_gsplat.tracking.relabel import backup_path, cached_ids, fresh_id, keypo
 from nfl_gsplat.errors import SetupError  # noqa: E402
 from nfl_gsplat.identity.fragments import kit_teams, team_from_kit, unnamed_identity  # noqa: E402
 from nfl_gsplat.render.play_timeline import ankle_ground, clip_offset, ground_positions  # noqa: E402
+from nfl_gsplat.utils.io import atomic_parquet, atomic_pickle  # noqa: E402
 
 FPS: float = 59.94
 V_MAX: float = 12.0 / FPS       # 0.200 m/frame: no player exceeds this
@@ -210,15 +211,15 @@ def main() -> None:
     names = [backup_path(f, ".pre08t") for f in (tp, kp, *others)]
     for f, b in zip((tp, kp, *others), names):
         shutil.copy2(f, b)
-    raw.to_parquet(tp, index=False)
-    keys.to_parquet(kp, index=False)
+    atomic_parquet(raw, tp, index=False)
+    atomic_parquet(keys, kp, index=False)
     for f, o in others.items():
-        o.to_parquet(f, index=False)
+        atomic_parquet(o, f, index=False)
     if ip.exists():
         names.append(backup_path(ip, ".pre08t"))
         shutil.copy2(ip, names[-1])
         blob["merged"] = merged
-        pickle.dump(blob, open(ip, "wb"))
+        atomic_pickle(blob, ip)
     wrote = ", ".join(str(f) for f in (tp, kp, *others, ip))
     print(f"wrote {wrote} (backups {', '.join(b.name for b in names)}); {moved_total} track rows moved")
 

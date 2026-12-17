@@ -72,6 +72,8 @@ from typing import Protocol
 
 import numpy as np
 
+from nfl_gsplat.utils.io import atomic_npz
+
 MIN_COS: float = 0.3
 N_BINS: int = 64
 # A texel with less total weight than this is unseen: about one frontal, sharp, confidently masked pixel.
@@ -456,9 +458,9 @@ def save_team_texture(out_dir, team: str, colour_lin, weight, source, meta: dict
     path = team_path(out_dir, team)
     path.parent.mkdir(parents=True, exist_ok=True)
     lin = np.clip(np.asarray(colour_lin, np.float64), 0.0, 1.0)
-    np.savez(path, colour=linear_to_srgb(lin).astype(np.float32), colour_linear=lin.astype(np.float32),
-             weight=np.asarray(weight, np.float32), fill_source=np.asarray(source, np.int8),
-             meta=np.asarray(json.dumps(meta, sort_keys=True)))
+    atomic_npz(path, colour=linear_to_srgb(lin).astype(np.float32), colour_linear=lin.astype(np.float32),
+               weight=np.asarray(weight, np.float32), fill_source=np.asarray(source, np.int8),
+               meta=np.asarray(json.dumps(meta, sort_keys=True)))
     return path
 
 

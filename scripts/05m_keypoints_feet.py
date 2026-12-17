@@ -35,7 +35,7 @@ import pandas as pd
 from nfl_gsplat import settings
 from nfl_gsplat.errors import SetupError
 from nfl_gsplat.pose import wholebody as wb
-from nfl_gsplat.utils.io import atomic_write_bytes
+from nfl_gsplat.utils.io import atomic_parquet
 from nfl_gsplat.utils.logging import get_logger
 
 _LOG = get_logger(__name__)
@@ -118,12 +118,12 @@ def usable_boxes(boxes, pids) -> tuple[np.ndarray, np.ndarray]:
 
 def write_parquet_atomic(rows, out: Path) -> pd.DataFrame:
     """Write ``rows`` (``wb.COLUMNS``) to ``out`` through a temporary file
-    (``utils.io.atomic_write_bytes``), so a crash never leaves a half-written table."""
+    (``utils.io.atomic_parquet``), so a crash never leaves a half-written table."""
     out = Path(out)
     df = pd.DataFrame(rows, columns=list(wb.COLUMNS))
     df = df.astype({"frame": "int64", "global_player_id": "int64", "joint": "int64",
                     "x": "float64", "y": "float64", "conf": "float64"})
-    atomic_write_bytes(out, df.to_parquet(index=False))
+    atomic_parquet(df, out, index=False)
     return df
 
 

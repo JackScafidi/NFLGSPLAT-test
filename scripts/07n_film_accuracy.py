@@ -26,6 +26,7 @@ from nfl_gsplat.calibration.cameras_io import load_camera_track
 from nfl_gsplat.errors import SetupError
 from nfl_gsplat.eval import film_accuracy as fa
 from nfl_gsplat.render.play_timeline import clip_offset, play_end, play_snap
+from nfl_gsplat.utils.io import atomic_parquet
 
 
 def main(argv=None) -> int:
@@ -67,7 +68,7 @@ def main(argv=None) -> int:
     name = f"{P.name}{'_' + args.tag if args.tag else ''}_film_accuracy"
     out = args.out or Path(settings.get().diag_dir) / name
     out.mkdir(parents=True, exist_ok=True)
-    df.to_parquet(out / "film_accuracy.parquet", index=False)
+    atomic_parquet(df, out / "film_accuracy.parquet", index=False)
     (out / "film_accuracy.json").write_text(json.dumps(summary, indent=1), encoding="utf-8")
 
     print(f"{len(df)} body-frames scored ({P.name}{' ' + args.tag if args.tag else ''}), min conf {args.min_conf}")
