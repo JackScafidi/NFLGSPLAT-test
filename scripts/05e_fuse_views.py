@@ -112,7 +112,7 @@ def main() -> None:
         intr, pose = track.at(frame)
         x1, _y1, x2, y2 = rec["bbox"]
         return place_skeleton(joints, (0.5 * (x1 + x2), float(y2)),
-                              intr.K(), pose.R, pose.t)
+                              intr.K(), pose.R, pose.t, dist=intr.dist)
 
     results, fused_out = {}, {}
     for jersey, (frags_a, frags_b) in sorted(pairs.items()):

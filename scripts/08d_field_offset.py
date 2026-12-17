@@ -120,7 +120,7 @@ def snap_yards(track, df, *, n_frames: int = 3):
         for row in df[df["frame"] == f].itertuples():
             try:
                 xs.append(ground_point((0.5 * (row.bbox_x1 + row.bbox_x2), float(row.bbox_y2)),
-                                       K, R, t)[0])
+                                       K, R, t, intr.dist)[0])
             except Exception:
                 continue
     if not xs:
@@ -140,13 +140,22 @@ def player_heights(track, df, frames):
         K, R, t = intr.K(), pose.R, pose.t
         foot = (0.5 * (row.bbox_x1 + row.bbox_x2), float(row.bbox_y2))
         try:
-            g = ground_point(foot, K, R, t)
+            g = ground_point(foot, K, R, t, intr.dist)
         except Exception:
             continue
-        top = K @ (R @ (np.asarray(g) + [0, 0, EXPECTED_HEIGHT_M]) + t)
-        bottom = K @ (R @ np.asarray(g) + t)
-        px_per_body = float(np.hypot(top[0] / top[2] - bottom[0] / bottom[2],
-                                     top[1] / top[2] - bottom[1] / bottom[2]))
+        if intr.dist is None:
+            top = K @ (R @ (np.asarray(g) + [0, 0, EXPECTED_HEIGHT_M]) + t)
+            bottom = K @ (R @ np.asarray(g) + t)
+            px_per_body = float(np.hypot(top[0] / top[2] - bottom[0] / bottom[2],
+                                         top[1] / top[2] - bottom[1] / bottom[2]))
+        else:       # the box is in recorded pixels: measure the 1.85 m through the lens too
+            from nfl_gsplat.utils.geometry import project_points
+
+            ends = project_points(np.stack([np.asarray(g) + [0, 0, EXPECTED_HEIGHT_M], np.asarray(g)]),
+                                  K, R, t, intr.dist)
+            px_per_body = float(np.hypot(*(ends[0] - ends[1])))
+            if not np.isfinite(px_per_body):
+                continue
         if px_per_body > 1:
             hs.append(EXPECTED_HEIGHT_M * (row.bbox_y2 - row.bbox_y1) / px_per_body)
     return float(np.median(hs)) if hs else float("nan"), len(hs)

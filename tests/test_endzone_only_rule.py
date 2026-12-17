@@ -94,6 +94,9 @@ def test_beyond_the_span_is_kept_when_the_sideline_has_nobody_there():
         conf = np.ones(400)
         width, height = 1920, 1080
 
+        def distortion(self, f):          # a pinhole camera, as CameraTrack reports one without a lens
+            return None
+
     df = pd.DataFrame({"cam": ["sideline"] * 3, "frame": [10, 11, 12], "track_id": [1, 1, 1],
                        "global_player_id": [1, 1, 1]})
     ground = {300: {1: np.array([0.5, 40.0])}}                  # id 1, long past its sideline span
@@ -374,6 +377,9 @@ def test_beyond_the_span_two_endzone_boxes_apart_are_two_men():
         conf = np.ones(400)
         width, height = 1920, 1080
 
+        def distortion(self, f):          # a pinhole camera, as CameraTrack reports one without a lens
+            return None
+
     def frame(cam, f, tid, gid, x1, x2):
         return dict(cam=cam, frame=f, track_id=tid, global_player_id=gid, bbox_x1=x1, bbox_y1=100.0, bbox_x2=x2, bbox_y2=300.0)
     ground = {300: {1: np.array([0.5, 40.0])}}                  # id 1, long past its sideline span (10-12)
@@ -402,6 +408,9 @@ def test_beyond_the_span_same_body_is_same_team():
         t = [np.zeros(3)] * 400
         conf = np.ones(400)
         width, height = 1920, 1080
+
+        def distortion(self, f):          # a pinhole camera, as CameraTrack reports one without a lens
+            return None
 
     df = pd.DataFrame({"cam": ["sideline"] * 3, "frame": [10, 11, 12], "track_id": [1, 1, 1], "global_player_id": [1, 1, 1]})
     ground = {300: {1: np.array([0.5, 40.0])}}
@@ -457,6 +466,9 @@ def test_beyond_the_span_same_body_test_is_for_short_spans():
         t = [np.zeros(3)] * 400
         conf = np.ones(400)
         width, height = 1920, 1080
+
+        def distortion(self, f):          # a pinhole camera, as CameraTrack reports one without a lens
+            return None
 
     ground = {300: {1: np.array([0.5, 40.0])}}
     side = {300: {2: np.array([0.6, 40.1])}}

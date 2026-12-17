@@ -25,6 +25,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from nfl_gsplat.utils.geometry import project_points
+
 MIN_INSIDE: float = 0.5        # share of an id's frames inside the sideline image to call it a ghost
 MARGIN_PX: float = 20.0        # inside means this far from the frame edge
 
@@ -36,8 +38,12 @@ def _inside_sideline(xy, track, f, *, margin: float = MARGIN_PX) -> bool:
     p = track.K[f] @ (track.R[f] @ X + track.t[f])
     if p[2] <= 0:
         return False
-    u, v = p[0] / p[2], p[1] / p[2]
-    return margin <= u <= track.width - margin and margin <= v <= track.height - margin
+    dist = track.distortion(f)
+    if dist is None:
+        u, v = p[0] / p[2], p[1] / p[2]
+    else:                       # where the film shows it: the lens pulls the edges in (NaN past its fold-over)
+        u, v = project_points(X[None], track.K[f], track.R[f], track.t[f], dist)[0]
+    return bool(margin <= u <= track.width - margin and margin <= v <= track.height - margin)
 
 
 SAME_BODY_M: float = 1.2         # a sideline body this close is the same man under another id

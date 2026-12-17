@@ -130,8 +130,10 @@ def ankle_ground(kdf, tracks, *, z: float = ANKLE_Z_M, min_conf: float = ANKLE_M
     """``{(cam, frame, pid): xy}``: the mean of a player's confident ankle keypoints (COCO 15,
     16) carried along their rays to the plane z = ``z``, per camera. ``frame_shift``
     ``{cam: n}`` says a table's frames were moved by n from the clip's (the camera pose is
-    the clip frame's)."""
+    the clip frame's). Keypoints are recorded pixels: a track with a lens undistorts them first."""
     import numpy as np
+
+    from nfl_gsplat.utils.geometry import undistort_uv
 
     k = kdf[(kdf["joint"].isin([15, 16])) & (kdf["conf"] >= min_conf)]
     out: dict = {}
@@ -146,9 +148,11 @@ def ankle_ground(kdf, tracks, *, z: float = ANKLE_Z_M, min_conf: float = ANKLE_M
         K, R, t = tr.K[fc], tr.R[fc], tr.t[fc]
         C = -R.T @ t
         Kinv = np.linalg.inv(K)
+        dist = tr.distortion(fc)
         for pid, gg in g.groupby("global_player_id"):
             uv = gg[["x", "y"]].to_numpy(float)
-            d = (R.T @ (Kinv @ np.c_[uv, np.ones(len(uv))].T)).T
+            uvp = uv if dist is None else undistort_uv(uv, K, dist)
+            d = (R.T @ (Kinv @ np.c_[uvp, np.ones(len(uvp))].T)).T
             ok = np.abs(d[:, 2]) > 1e-9
             if not ok.any():
                 continue
@@ -206,7 +210,7 @@ def box_ground(df, tracks, *, margin_frac: float = BOX_MARGIN_FRAC, frame_shift=
             for r in rows.itertuples():
                 try:
                     foot_v = float(r.bbox_y2) - margin_frac * float(r.bbox_y2 - r.bbox_y1)
-                    g = ground_point((0.5 * (r.bbox_x1 + r.bbox_x2), foot_v), K, R, t)
+                    g = ground_point((0.5 * (r.bbox_x1 + r.bbox_x2), foot_v), K, R, t, intr.dist)
                 except Exception:
                     continue
                 if abs(g[0]) < 60 and abs(g[1]) < 30:
@@ -297,7 +301,7 @@ def ground_positions(df, tracks, *, with_views: bool = False, margin_frac: float
                     continue
                 try:
                     foot_v = float(r.bbox_y2) - margin_frac * float(r.bbox_y2 - r.bbox_y1)
-                    g = ground_point((0.5 * (r.bbox_x1 + r.bbox_x2), foot_v), K, R, t)
+                    g = ground_point((0.5 * (r.bbox_x1 + r.bbox_x2), foot_v), K, R, t, intr.dist)
                 except Exception:
                     continue
                 if abs(g[0]) < 60 and abs(g[1]) < 30:
@@ -439,7 +443,7 @@ def poses_from_caches(refit, side_blob, tracks, model):
                 b = r["bbox"]
                 foot = (0.5 * (b[0] + b[2]), float(b[3]))
                 try:
-                    rot_world, _off = placement_transform(joints, foot, K, R, t)
+                    rot_world, _off = placement_transform(joints, foot, K, R, t, dist=intr.dist)
                 except Exception:
                     continue
                 go_cam = Rotation.from_rotvec(np.asarray(r["global_orient"], float).reshape(3))
@@ -482,7 +486,7 @@ def _endzone_poses(P, poses, tracks, model):
         b = r["bbox"]
         try:
             rot_world, _o = placement_transform(res.joints[0].numpy().astype(float), (0.5 * (b[0] + b[2]), float(b[3])),
-                                                intr.K(), pose.R, pose.t)
+                                                intr.K(), pose.R, pose.t, dist=intr.dist)
         except Exception:
             continue
         go_world = (Rotation.from_matrix(rot_world) * Rotation.from_rotvec(np.asarray(r["global_orient"], float).reshape(3))).as_rotvec()

@@ -81,7 +81,7 @@ def main():
         use[sel] = True
         use &= np.asarray(conf, float) >= args.min_conf
         intr, pose = track.at(f)
-        pix, _ = project(intr.K(), np.asarray(pose.R, float), np.asarray(pose.t, float), J)
+        pix, _ = project(intr.K(), np.asarray(pose.R, float), np.asarray(pose.t, float), J, intr.dist)
         return rms_px(pix, uv, use)
 
     tabs = {}

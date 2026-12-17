@@ -104,17 +104,21 @@ def detect_segments_any(image_bgr, player_boxes=None, *, min_len_frac: float = 0
             for x1, y1, x2, y2 in fd._hough_rows(segs)]
 
 
-def grid_distance_px(image_bgr, K, R, t, *, cfg=None, player_boxes=None, orient_tol_deg=None):
+def grid_distance_px(image_bgr, K, R, t, *, cfg=None, player_boxes=None, orient_tol_deg=None, dist=None):
     """``(median_px, n_segments)`` for one frame. NaN when no segment is found.
     ``orient_tol_deg`` scores any view (see segment_distances_px); without
-    it the sideline's near-vertical filter applies."""
+    it the sideline's near-vertical filter applies. With ``dist = (k1, k2)``
+    the detected segments are undistorted first, so a camera with a lens is
+    scored against straight paint (calibration.lens_fit)."""
     from nfl_gsplat.calibration.field_detect import FieldDetectConfig, detect_lines
+    from nfl_gsplat.calibration.lens_fit import undistort_segments
 
     if orient_tol_deg is not None:
         segs = detect_segments_any(np.asarray(image_bgr), player_boxes)
     else:
         cfg = cfg or FieldDetectConfig(vertical_deg=GRID_VERTICAL_DEG)
         segs = detect_lines(np.asarray(image_bgr), cfg, player_boxes)
+    segs = undistort_segments(segs, K, dist)
     d = segment_distances_px(segs, projected_lines(K, R, t), orient_tol_deg=orient_tol_deg)
     if len(d) < MIN_SEGMENTS:
         return float("nan"), int(len(d))

@@ -127,9 +127,19 @@ def check_rasterize_mode(rasterize_mode: str, eps2d: float) -> None:
         raise ValueError(f"eps2d must be a finite variance >= 0 (px^2), got {eps2d!r}")
 
 
-def project(scene: SceneParams, K, R, t, *, rasterize_mode: str = "classic",
+def _has_dist(dist) -> bool:
+    return dist is not None and (float(dist[0]) != 0.0 or float(dist[1]) != 0.0)
+
+
+def project(scene: SceneParams, K, R, t, dist=None, *, rasterize_mode: str = "classic",
             eps2d: float = PIXEL_EPS, return_compensation: bool = False):
-    """``(means2d [N, 2], cov2d [N, 2, 2], depth [N])`` through a pinhole camera.
+    """``(means2d [N, 2], cov2d [N, 2, 2], depth [N])`` through a pinhole camera, or
+    with ``dist = (k1, k2)`` through the film's radial lens (utils.lens, OpenCV's
+    convention): each mean is distorted and its covariance pushed through the
+    distortion's local Jacobian too, so a film camera's render lands in the film's
+    own geometry with no resample. A Gaussian past the lens's fold-over radius
+    (utils.lens.max_valid_r2) gets depth -1, which :func:`render` culls: the film
+    never records it, and its distorted position would fold back into the frame.
 
     ``cov2d`` is the projected covariance plus ``eps2d`` px^2 (the low-pass).
     With ``return_compensation`` a fourth output, ``[N]``, is the factor the
@@ -146,6 +156,10 @@ def project(scene: SceneParams, K, R, t, *, rasterize_mode: str = "classic",
     Xc = scene.xyz @ Rc.T + tc                                  # [N, 3]
     z = Xc[:, 2].clamp_min(MIN_DEPTH)
     fx, fy, cx, cy = K[0, 0], K[1, 1], K[0, 2], K[1, 2]
+    Sigma_c = Rc @ covariance3d(scene) @ Rc.T                   # [N, 3, 3]
+    if _has_dist(dist):
+        uv, cov2d, depth = _project_distorted(Xc, z, fx, fy, cx, cy, Sigma_c, float(dist[0]), float(dist[1]))
+        return _dilate(uv, cov2d, depth, z, rasterize_mode, eps2d, return_compensation, dev)
     u = fx * Xc[:, 0] / z + cx
     v = fy * Xc[:, 1] / z + cy
     zero = torch.zeros_like(z)
@@ -153,12 +167,16 @@ def project(scene: SceneParams, K, R, t, *, rasterize_mode: str = "classic",
         torch.stack([fx / z, zero, -fx * Xc[:, 0] / (z * z)], 1),
         torch.stack([zero, fy / z, -fy * Xc[:, 1] / (z * z)], 1),
     ], 1)                                                       # [N, 2, 3]
-    Sigma_c = Rc @ covariance3d(scene) @ Rc.T                   # [N, 3, 3]
     cov2d = J @ Sigma_c @ J.transpose(1, 2)
-    raw = cov2d
-    cov2d = cov2d + eps2d * torch.eye(2, device=dev)
+    return _dilate(torch.stack([u, v], 1), cov2d, Xc[:, 2], z, rasterize_mode, eps2d, return_compensation, dev)
+
+
+def _dilate(means2d, raw, depth, z, rasterize_mode, eps2d, return_compensation, dev):
+    """project's tail, shared by the pinhole and the lens branch: the ``eps2d`` low-pass on the
+    covariance and, with ``return_compensation``, the opacity factor of ``rasterize_mode``."""
+    cov2d = raw + eps2d * torch.eye(2, device=dev)
     if not return_compensation:
-        return torch.stack([u, v], 1), cov2d, Xc[:, 2]
+        return means2d, cov2d, depth
     if rasterize_mode == "classic":
         comp = torch.ones_like(z)
     else:
@@ -167,7 +185,7 @@ def project(scene: SceneParams, K, R, t, *, rasterize_mode: str = "classic",
         # clamp at 1e-12, not gsplat's 0: sqrt's gradient is infinite at 0 and
         # an edge-on disc has det(S) ~ 0; the floor changes opacity by <= 1e-6.
         comp = torch.sqrt((det_raw / det_dil).clamp_min(1e-12))
-    return torch.stack([u, v], 1), cov2d, Xc[:, 2], comp
+    return means2d, cov2d, depth, comp
 
 
 def window_radius(a, b, d):
@@ -180,14 +198,45 @@ def window_radius(a, b, d):
     return r.clamp(1, MAX_WINDOW_PX)
 
 
+def _project_distorted(Xc, z, fx, fy, cx, cy, Sigma_c, k1: float, k2: float):
+    """:func:`project`'s lens branch. Normalised ``x = X/Z``, ``s = 1 + k1 r^2 + k2 r^4``,
+    ``x_d = s x``; the Jacobian of ``x_d`` in ``x`` is ``s I + 2 (k1 + 2 k2 r^2) x x^T``,
+    chained between the pinhole's ``d x / d X`` and the focal lengths."""
+    from nfl_gsplat.utils.lens import max_valid_r2
+
+    x = Xc[:, 0] / z
+    y = Xc[:, 1] / z
+    r2 = x * x + y * y
+    s = 1.0 + k1 * r2 + k2 * r2 * r2
+    ds = 2.0 * (k1 + 2.0 * k2 * r2)                             # d s / d x = ds * x
+    u = fx * (s * x) + cx
+    v = fy * (s * y) + cy
+    D = torch.stack([torch.stack([s + ds * x * x, ds * x * y], 1),
+                     torch.stack([ds * x * y, s + ds * y * y], 1)], 1)      # [N, 2, 2]
+    zero = torch.zeros_like(z)
+    Jn = torch.stack([torch.stack([1.0 / z, zero, -x / z], 1),
+                      torch.stack([zero, 1.0 / z, -y / z], 1)], 1)          # [N, 2, 3]
+    F = torch.stack([fx, fy]).reshape(1, 2, 1)
+    J = F * (D @ Jn)
+    cov2d = J @ Sigma_c @ J.transpose(1, 2)
+    depth = Xc[:, 2]
+    lim = max_valid_r2(k1, k2)
+    if np.isfinite(lim):
+        depth = torch.where(r2.detach() <= lim, depth, torch.full_like(depth, -1.0))
+    return torch.stack([u, v], 1), cov2d, depth
+
+
 def render(scene: SceneParams, K, R, t, *, crop, background=(0.10, 0.12, 0.14),
            chunk: int = 2048, return_transmittance: bool = False,
-           rasterize_mode: str = "classic", eps2d: float = PIXEL_EPS):
+           rasterize_mode: str = "classic", eps2d: float = PIXEL_EPS, dist=None):
     """``[h, w, 3]`` linear RGB of the crop ``(x0, y0, w, h)``, differentiable
     in colour, scale multiplier and opacity. Pixel ``(i, j)`` of the crop is
     image coordinate ``(x0 + j, y0 + i)``. ``background`` is an RGB triple or
     an ``[h, w, 3]`` image the body is composited over (the fit passes the
-    frame crop itself, so uncovered pixels cost nothing).
+    frame crop itself, so uncovered pixels cost nothing). ``dist = (k1, k2)``
+    renders in a film camera's distorted geometry (:func:`project`); give it
+    whenever the render is compared with or laid over that camera's film, and
+    None (a pinhole) for a virtual camera.
 
     ``rasterize_mode`` "classic" (3DGS: ``eps2d`` px^2 added to every 2-D
     covariance, opacity untouched) or "antialiased" (the same dilation with the
@@ -204,7 +253,7 @@ def render(scene: SceneParams, K, R, t, *, crop, background=(0.10, 0.12, 0.14),
     x0, y0, w, h = [int(v) for v in crop]
     dev = scene.xyz.device
     means, cov, depth, comp = project(scene, K, R, t, rasterize_mode=rasterize_mode, eps2d=eps2d,
-                                      return_compensation=True)
+                                      return_compensation=True, dist=dist)
     keep = depth > MIN_DEPTH
     order = torch.argsort(depth[keep])
     idx = torch.nonzero(keep, as_tuple=True)[0][order]       # depth rank == position

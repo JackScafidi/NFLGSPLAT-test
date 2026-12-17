@@ -301,7 +301,9 @@ def main(argv=None) -> None:
             import nfl_gsplat.render.gait as _gait
 
             _gait.ARMS = True
+        snap = tlm.pose_snapshot(tl)
         reps = gait_timeline(tl)
+        tlm.label_changed(tl, snap, "gait")
         n_on = sum(r["on"] for r in reps.values())
         print(f"gait: legs synthesised on {n_on} body-frames of {sum(1 for r in reps.values() if r['on'])} ids")
         # the foot lock on the jogging band (render.foot_lock rhythm mode, 2026-09-23): the fitted legs' own
@@ -309,7 +311,9 @@ def main(argv=None) -> None:
         from nfl_gsplat.render import foot_lock as _fl
 
         if _fl.MODE != "off":
+            snap = tlm.pose_snapshot(tl)
             lreps = _fl.foot_lock_timeline(tl, str(args.body_models), team_of=team_of, boxes_df=df)
+            tlm.label_changed(tl, snap, "rule")
             print(f"foot lock ({_fl.MODE}): {sum(r['segments'] for r in lreps.values())} stances on "
                   f"{sum(r['frames'] for r in lreps.values())} body-frames of "
                   f"{sum(1 for r in lreps.values() if r['segments'])} ids")
@@ -445,11 +449,13 @@ def main(argv=None) -> None:
             raise SystemExit(f"no rendered frame is inside the {args.view_camera} clip")
 
     def broadcast_view(f):
-        """``(K, R, t)`` of the broadcast camera at timeline frame ``f`` (see broadcast_camera)."""
+        """``(K, R, t, dist)`` of the broadcast camera at timeline frame ``f`` (see broadcast_camera). ``dist`` is its
+        lens at that frame (None for a pinhole track): the render lands in the film's own geometry. A radial k1 is in
+        normalised coordinates, so scaling K to --width/--height leaves it unchanged."""
         nonlocal stale_views
         K, R, t, g = broadcast_camera(view_track, f, view_offset, args.width, args.height)
         stale_views += int(g != int(f) + view_offset)
-        return K, R, t
+        return K, R, t, view_track.distortion(g)
 
     path = None
     if args.follow:
@@ -506,6 +512,8 @@ def main(argv=None) -> None:
 
     export: dict | None = {} if args.export_joints else None
     export_ids: dict = {}
+    export_src: dict = {}                         # frame -> pid -> {limb group: source} (F10)
+    held_set = set(getattr(tl, "held", set()))
     tracks_g = None
     if args.export_joints:
         from nfl_gsplat.calibration.cameras_io import load_camera_track as _lct_g
@@ -514,6 +522,7 @@ def main(argv=None) -> None:
 
     def posed_state(s, f):
         """The state as drawn on frame f: the stance, throw, catch, carry and fall poses over its fitted pose."""
+        bp_in = s.body_pose
         sw = stance_w.get((int(s.pid), f))
         if sw:                                    # the quarterback held under centre: his stance, not a copied crouch
             s = dataclasses.replace(s, body_pose=stance_body_pose(s.body_pose, sw))
@@ -530,6 +539,8 @@ def main(argv=None) -> None:
         if fp:                                    # the tackle: pitched to the turf, legs curled, the carrier's arms on the ball
             s = dataclasses.replace(s, body_pose=tackled_body_pose(s.body_pose, fp[0]),
                                     global_orient=fall_orient(s.global_orient, fp[0], direction=fp[1]))
+        if s.body_pose is not bp_in:              # a rule posed it: label the limbs it changed (F10)
+            s = tlm.mark_changed(s, bp_in, "rule")
         return s
 
     def body_batch(s, f, placed):
@@ -549,6 +560,7 @@ def main(argv=None) -> None:
         team = team_of.get(s.pid, "")
         if export is not None:
             export.setdefault(int(f), []).append([int(s.pid), team, np.round(np.asarray(joints[:22], float), 3).tolist()])
+            export_src.setdefault(int(f), {})[int(s.pid)] = tlm.limb_sources(s, held=(int(s.pid), int(f)) in held_set)
             export_ids[int(s.pid)] = team
         wears_tex = team in team_tex
         if wears_tex:                             # the team's kit pooled from the film (05x)
@@ -707,17 +719,22 @@ def main(argv=None) -> None:
         dynamic = frame_bodies(states, f) + ([ball_batch(f)] if f in ball else [])
         if path is not None and f in path:
             R_v, t_v = look_at(*path[f])
+        dist_v = None                             # a virtual camera is a pinhole
         if view_track is not None:
-            K_v, R_v, t_v = broadcast_view(f)
+            K_v, R_v, t_v, dist_v = broadcast_view(f)
         with torch.no_grad():
             if args.sky:
                 from nfl_gsplat.render import sky as _sky
 
-                cam = tuple(np.asarray(m, float).tobytes() for m in (K_v, R_v, t_v))
+                if dist_v is not None and (args.shadows or ground_tex is not None):
+                    raise SystemExit("the broadcast camera has a lens (cameras.npz <cam>_lens or lens.json), and "
+                                     "--shadows and --field-mode texture draw through a pinhole: drop them, or delete "
+                                     "lens.json for pinhole cameras.")
+                cam = tuple(np.asarray(m, float).tobytes() for m in (K_v, R_v, t_v)) + (dist_v,)
                 if cam not in backdrop:
                     backdrop.clear()
                     sky_rgb = _sky.backdrop(np.asarray(K_v, float), np.asarray(R_v, float), np.asarray(t_v, float),
-                                            args.width, args.height, **sky_kw)
+                                            args.width, args.height, dist=dist_v, **sky_kw)
                     backdrop[cam] = torch.from_numpy(col.srgb_to_linear(sky_rgb) if args.linear else sky_rgb).to(args.device)
                 bg = backdrop[cam]
             else:
@@ -731,10 +748,10 @@ def main(argv=None) -> None:
                 gs = _shadow.shadow_map([(v_, f_) for v_, f_, _a in casters],
                                         ankles=[a for _v, _f, a in casters if a is not None], **shadow_kw)
                 ground = _shadow.shade_image(ground, gs, K_v, R_v, t_v)
-                img = (body_renderer.render(dynamic, K_v, R_v, t_v, args.width, args.height, background=ground)
+                img = (body_renderer.render(dynamic, K_v, R_v, t_v, args.width, args.height, background=ground, dist=dist_v)
                        if any(b is not None and b.num_gaussians for b in dynamic) else ground)
             else:
-                img = renderer.render(dynamic, K_v, R_v, t_v, args.width, args.height, background=bg)
+                img = renderer.render(dynamic, K_v, R_v, t_v, args.width, args.height, background=bg, dist=dist_v)
         if args.linear:                              # blur the light, then encode once and round
             frame = img.clamp(0, 1).cpu().numpy().astype(np.float32)
             if args.post_blur > 0:
@@ -795,7 +812,9 @@ def main(argv=None) -> None:
                "names": {str(k): (f"{int(getattr(merged[k], 'jersey', 0))} {merged[k].player}".strip()
                                    if has_number(merged[k]) else str(merged[k].player))
                          for k in export_ids if k in merged and is_named(merged[k])},
-               "los": los, "bodies": {str(k): v for k, v in export.items()}, "ball": {str(k): v for k, v in ball_out.items()}}
+               "los": los, "bodies": {str(k): v for k, v in export.items()},
+               "sources": {str(k): {str(p): v for p, v in d.items()} for k, d in export_src.items()},
+               "ball": {str(k): v for k, v in ball_out.items()}}
         # where each man LOOKS by the face keypoints (pose.head_yaw: the nose between the ears in a broadcast camera),
         # raw material for the first-person view -- the fitted shoulders are the torso, and the film showed the
         # quarterback's torso facing the sideline while his head turned downfield (2026-09-23). MEASURED and NOT
@@ -845,6 +864,13 @@ def main(argv=None) -> None:
             print(f"look not exported: {exc}")
         args.export_joints.parent.mkdir(parents=True, exist_ok=True)
         args.export_joints.write_text(json.dumps(doc, separators=(",", ":")), encoding="utf-8")
+        n_bf = sum(len(d) for d in export_src.values())
+        if n_bf:
+            from collections import Counter
+
+            legs = Counter(v["legs"] for d in export_src.values() for v in d.values())
+            print("legs drawn from: " + ", ".join(f"{k} {100 * n / n_bf:.0f} %" for k, n in legs.most_common())
+                  + f" of {n_bf} body-frames")
         print(f"exported joints: {sum(len(v) for v in export.values())} body-frames on {len(export)} frames, "
               f"{len(ball_out)} ball frames -> {args.export_joints}")
     if sil_verts is not None:

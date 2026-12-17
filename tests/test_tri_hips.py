@@ -15,6 +15,9 @@ class _Track:
         self.t = np.repeat(t[None], n, axis=0)
         self.conf = np.ones(n)
 
+    def distortion(self, f):              # a pinhole camera, as CameraTrack reports one without a lens
+        return None
+
 
 def _project(track, f, X):
     p = track.R[f] @ np.asarray(X, float) + track.t[f]

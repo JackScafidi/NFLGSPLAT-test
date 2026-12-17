@@ -73,7 +73,7 @@ def rms_in(track, rows, J, *, frame: int, min_conf: float):
     if use.sum() < MIN_JOINTS:
         return None
     intr, pose = track.at(frame)
-    pix, _depth = project(intr.K(), np.asarray(pose.R, float), np.asarray(pose.t, float), J[use])
+    pix, _depth = project(intr.K(), np.asarray(pose.R, float), np.asarray(pose.t, float), J[use], intr.dist)
     err = np.linalg.norm(pix - np.asarray(uv, float)[use], axis=1)
     return float(np.sqrt(np.mean(err * err)))
 

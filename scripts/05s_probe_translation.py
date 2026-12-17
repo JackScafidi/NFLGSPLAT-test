@@ -37,6 +37,7 @@ from nfl_gsplat.pose.fuse_smplx import _pack_params
 from nfl_gsplat.pose.keypoint_filter import reject_outliers
 from nfl_gsplat.render.play_timeline import ankle_ground, clip_offset, ground_positions
 from nfl_gsplat import settings
+from nfl_gsplat.utils.geometry import undistort_uv
 
 FPS = 59.94
 
@@ -192,6 +193,8 @@ def main() -> None:
                 continue
             intr, pose = tr.at(f)
             cam = (intr.K(), np.asarray(pose.R, float), np.asarray(pose.t, float))
+            if intr.dist is not None:              # recorded keypoints -> the pinhole pixels project() draws
+                uv = undistort_uv(uv, cam[0], intr.dist)
             go = np.asarray(rec["global_orient"], float).reshape(3)
             params = _pack_params(np.asarray(rec["body_pose"], float).reshape(-1), go,
                                   np.asarray(rec["transl"], float).reshape(3))

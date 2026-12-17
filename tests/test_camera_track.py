@@ -92,3 +92,32 @@ def test_build_transforms_drops_frames_past_the_track(tmp_path):
                                 seed_ply_name=None)
     files = [fr["file_path"] for fr in json.loads(out.read_text())["frames"]]
     assert files == ["s_0000.png", "s_0004.png"]
+
+
+def test_rewrite_in_place_after_load(tmp_path):
+    """Load, change, write back over the same file (what 05r/08d/09i do)."""
+    p = tmp_path / "cameras.npz"
+    write_camera_track(p, {"sideline": _track(T=5)}, fps=59.94)
+    tracks = load_camera_track(p)
+    tracks["endzone"] = _track(T=7)
+    write_camera_track(p, tracks, fps=59.94)
+    again = load_camera_track(p)
+    assert set(again) == {"sideline", "endzone"} and again["endzone"].num_frames == 7
+    np.testing.assert_array_equal(again["sideline"].K, _track(T=5).K)
+
+
+def test_loader_closes_the_archive(tmp_path, monkeypatch):
+    """An NpzFile left open blocks the atomic rename on Windows."""
+    p = tmp_path / "cameras.npz"
+    write_camera_track(p, {"sideline": _track()}, fps=59.94)
+    opened = []
+    real_load = np.load
+
+    def spy(*a, **k):
+        d = real_load(*a, **k)
+        opened.append(d)
+        return d
+
+    monkeypatch.setattr(np, "load", spy)
+    load_camera_track(p)
+    assert opened and all(d.fid is None for d in opened)

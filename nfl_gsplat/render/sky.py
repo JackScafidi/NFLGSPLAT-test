@@ -166,14 +166,17 @@ def turf_colour(texture: np.ndarray) -> tuple:
 
 
 def backdrop(K, R, t, width: int, height: int, *, seed: int = 7, turf=None,
-             pixel_centre: float = 0.5) -> np.ndarray:
+             pixel_centre: float = 0.5, dist=None) -> np.ndarray:
     """``[height, width, 3]`` float RGB in [0, 1]: turf, the stands and their crowd where each pixel's ray meets the
     ground, a night sky where it does not.
 
     ``turf`` (RGB in [0, 1]) replaces TURF for the ground, e.g. :func:`turf_colour` of the field texture so the
     backdrop meets the field without a seam. ``pixel_centre`` is where pixel (i, j)'s ray goes through: image
     coordinate ``(j + pixel_centre, i + pixel_centre)``. 0.5 (the default, as before) is the OpenCV-style centre;
-    compositing.splat_torch draws pixel (i, j) at ``(j, i)``, so 0.0 lines the backdrop up with the splat."""
+    compositing.splat_torch draws pixel (i, j) at ``(j, i)``, so 0.0 lines the backdrop up with the splat.
+
+    ``dist = (k1, k2)``: the image is a film camera's (05k --view-camera), so each pixel's ray is the lens's (the
+    pixel undistorted first, utils.lens) and the backdrop bends with the film."""
     turf_rgb = TURF if turf is None else tuple(float(c) for c in turf)
     if len(turf_rgb) != 3:
         raise ValueError(f"turf must be an RGB triple, got {turf!r}")
@@ -181,6 +184,15 @@ def backdrop(K, R, t, width: int, height: int, *, seed: int = 7, turf=None,
     C = -R.T @ t                                                          # camera centre in world
     pc = float(pixel_centre)
     u, v = np.meshgrid(np.arange(width, dtype=float) + pc, np.arange(height, dtype=float) + pc)
+    if dist is not None and (float(dist[0]) != 0.0 or float(dist[1]) != 0.0):
+        from nfl_gsplat.utils.lens import undistort_pixels
+
+        uv = undistort_pixels(np.stack([u, v], -1), K, float(dist[0]), float(dist[1]))
+        if not np.isfinite(uv).all():
+            raise ValueError(f"sky.backdrop: the lens (k1 {float(dist[0]):.4g}, k2 {float(dist[1]):.4g}) folds over "
+                             "inside the frame, so some film pixels have no ray: the clip's lens (cameras.npz <cam>_lens or "
+                             "lens.json) is wrong at this zoom. Refit it, or delete lens.json for pinhole cameras.")
+        u, v = uv[..., 0], uv[..., 1]                                     # pinhole pixels: rays and horizon below
     pix = np.stack([u, v, np.ones_like(u)], -1)                           # [h, w, 3]
     rays = pix @ (R.T @ np.linalg.inv(K)).T                               # world ray directions
     rz = rays[..., 2]
@@ -192,8 +204,8 @@ def backdrop(K, R, t, width: int, height: int, *, seed: int = 7, turf=None,
     img = np.empty((height, width, 3), float)
     # sky where the ray never meets the ground: dark above, glowing toward the horizon
     left, right = horizon_rows(K, R, width)
-    hz = left + (right - left) * (u[0] - pc) / max(1, width - 1)
-    d = v - hz[None, :]                                                   # < 0 above the horizon
+    hz = left + (right - left) * (u - pc) / max(1, width - 1)
+    d = v - hz                                                            # < 0 above the horizon
     rim = max(1.0, RIM_PX_FRAC * height)
     g = np.clip(1.0 + d / rim, 0.0, 1.0)[..., None]
     img[:] = np.asarray(SKY_TOP)[None, None, :] * (1 - g) + np.asarray(SKY_RIM)[None, None, :] * g

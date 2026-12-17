@@ -45,6 +45,7 @@ from nfl_gsplat.pose.forward_kinematics import fk_forward, load_smplx_skeleton
 from nfl_gsplat.pose.fuse_smplx import SMPLXFitConfig, _pack_params, summarize_skipped
 from nfl_gsplat.render.play_timeline import ankle_ground, ground_positions
 from nfl_gsplat import settings
+from nfl_gsplat.utils.geometry import undistort_uv
 
 FPS = 59.94
 # Inside a player's fused span (frames the triangulation dropped) the one-view
@@ -211,6 +212,12 @@ def _two_view_job(job):
             [(int(job["frames"][i]), reason) for i, reason in skipped])
 
 
+def pinhole_uv(uv, intr):
+    """Recorded keypoint pixels as the pinhole camera ``intr.K()`` sees them: the fits, the gates and the ankle
+    rays below are pinhole maths, so a lens's distortion comes off the keypoints once, here (identity without one)."""
+    return uv if intr.dist is None else undistort_uv(uv, intr.K(), intr.dist)
+
+
 def best_box_rows(g):
     """One box's 17 COCO rows for a (frame, id): the rows themselves when there is one box, the
     box with the highest confidence sum when the camera has several for the id (a duplicate
@@ -226,7 +233,7 @@ def best_box_rows(g):
     return max(chunks, key=lambda c: float(c["conf"].sum())).sort_values("joint")
 
 
-def ankle_miss(ga, gb, cam_a, cam_b, *, min_conf: float = 0.5):
+def ankle_miss(ga, gb, cam_a, cam_b, *, min_conf: float = 0.5, dist_a=None, dist_b=None):
     """How far the two cameras' ankle rays miss each other, metres (None when either camera has no
     confident ankle). The two views of ONE player's feet meet; a mis-paired frame's do not -- play
     1's motion man ran 1.11 m apart in x through the crowd where every other player's views agreed
@@ -242,13 +249,18 @@ def ankle_miss(ga, gb, cam_a, cam_b, *, min_conf: float = 0.5):
             pts_b.append(rb[["x", "y"]].to_numpy(float)[0])
     if not pts_a:
         return None
-    C1, d1 = _rays(*cam_a, np.asarray(pts_a))
-    C2, d2 = _rays(*cam_b, np.asarray(pts_b))
+    pts_a, pts_b = np.asarray(pts_a), np.asarray(pts_b)
+    if dist_a is not None:                   # recorded ankle pixels: undistort before the pinhole rays
+        pts_a = undistort_uv(pts_a, cam_a[0], dist_a)
+    if dist_b is not None:
+        pts_b = undistort_uv(pts_b, cam_b[0], dist_b)
+    C1, d1 = _rays(*cam_a, pts_a)
+    C2, d2 = _rays(*cam_b, pts_b)
     _X, miss = _closest_points(C1, d1, C2, d2)
     return float(np.median(miss))
 
 
-def ankle_anchor(ga, gb, cam_a, cam_b, *, min_conf: float = 0.5, max_miss_m: float = 0.3):
+def ankle_anchor(ga, gb, cam_a, cam_b, *, min_conf: float = 0.5, max_miss_m: float = 0.3, dist_a=None, dist_b=None):
     """The two cameras' triangulated ankle midpoint (xy) as the placement anchor, or None when
     the ankles are not confident in both or their rays miss by more than ``max_miss_m``.
     Measured on play 1 (2026-09-09, 2399 paired frames): the sideline's box-bottom point sits
@@ -265,8 +277,13 @@ def ankle_anchor(ga, gb, cam_a, cam_b, *, min_conf: float = 0.5, max_miss_m: flo
             pts_b.append(rb[["x", "y"]].to_numpy(float)[0])
     if not pts_a:
         return None
-    C1, d1 = _rays(*cam_a, np.asarray(pts_a))
-    C2, d2 = _rays(*cam_b, np.asarray(pts_b))
+    pts_a, pts_b = np.asarray(pts_a), np.asarray(pts_b)
+    if dist_a is not None:                   # recorded ankle pixels: undistort before the pinhole rays
+        pts_a = undistort_uv(pts_a, cam_a[0], dist_a)
+    if dist_b is not None:
+        pts_b = undistort_uv(pts_b, cam_b[0], dist_b)
+    C1, d1 = _rays(*cam_a, pts_a)
+    C2, d2 = _rays(*cam_b, pts_b)
     X, miss = _closest_points(C1, d1, C2, d2)
     if np.median(miss) > max_miss_m:
         return None
@@ -355,13 +372,15 @@ def two_view_pass(args, P, tracks, df, ground, blob):
             ib, pb = tr_b.at(f + offset)
             cam_a = (ia.K(), np.asarray(pa.R, float), np.asarray(pa.t, float))
             cam_b = (ib.K(), np.asarray(pb.R, float), np.asarray(pb.t, float))
+            ua, ub = pinhole_uv(ua, ia), pinhole_uv(ub, ib)
             # the two views must agree about where this player's feet are, or the pairing is wrong
             # for this frame and the second camera's keypoints are another player's
-            miss = ankle_miss(ga, gb, cam_a, cam_b, min_conf=0.5)
+            miss = ankle_miss(ga, gb, cam_a, cam_b, min_conf=0.5, dist_a=ia.dist, dist_b=ib.dist)
             if miss is not None and args.two_view_max_miss > 0 and miss > args.two_view_max_miss:
                 n_miss += 1
                 continue
-            anchor = ankle_anchor(ga, gb, cam_a, cam_b, min_conf=0.5, max_miss_m=args.anchor_max_miss)
+            anchor = ankle_anchor(ga, gb, cam_a, cam_b, min_conf=0.5, max_miss_m=args.anchor_max_miss,
+                                  dist_a=ia.dist, dist_b=ib.dist)
             if rec_frames:
                 fr = min(rec_frames, key=lambda x: abs(x - f))
                 r = rec[fr]
@@ -712,6 +731,7 @@ def main() -> None:
                 continue
             intr, pose = tr.at(f)
             K, R, t = intr.K(), np.asarray(pose.R, float), np.asarray(pose.t, float)
+            u = pinhole_uv(u, intr)
             if rec_frames:
                 fr = min(rec_frames, key=lambda x: abs(x - f))
                 r = rec[fr]

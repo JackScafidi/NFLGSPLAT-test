@@ -179,6 +179,7 @@ def main() -> None:
                 continue
             intr, pose = tr.at(fc)
             K, R, t = intr.K(), np.asarray(pose.R, float), np.asarray(pose.t, float)
+            u = _p05.pinhole_uv(u, intr)                # recorded keypoints -> the fit's pinhole pixels
             bp = go = None
             tid = tid_of.get((fc, pid))
             recs = ez_by_tid.get(tid, {}) if tid is not None else {}

@@ -49,6 +49,7 @@ from nfl_gsplat.pose.fuse_smplx import _pack_params
 from nfl_gsplat.pose.keypoint_filter import reject_outliers
 from nfl_gsplat.render.play_timeline import clip_offset
 from nfl_gsplat import settings
+from nfl_gsplat.utils.geometry import undistort_uv
 
 ANKLE_JOINTS = (15, 16)
 ANKLE_CONF = 0.5
@@ -130,6 +131,10 @@ def main() -> None:
             i1, p1 = ta.at(f)
             i2, p2 = tb.at(ef)
             pa, pb = A[(f, pid)], B[(ef, pid)]
+            if i1.dist is not None:          # ankles are recorded pixels: undistort before the pinhole rays
+                pa = undistort_uv(pa, i1.K(), i1.dist)
+            if i2.dist is not None:
+                pb = undistort_uv(pb, i2.K(), i2.dist)
             k = min(len(pa), len(pb))
             C1, d1 = _rays(i1.K(), np.asarray(p1.R, float), np.asarray(p1.t, float), pa[:k])
             C2, d2 = _rays(i2.K(), np.asarray(p2.R, float), np.asarray(p2.t, float), pb[:k])

@@ -31,6 +31,7 @@ from nfl_gsplat.identity.jersey_vote import (assign, credit_truncations,
 from nfl_gsplat.identity.merge_cameras import (check_separation,
                                                drop_contradicted, merge)
 from nfl_gsplat.tracking.stitch import stitch
+from nfl_gsplat.utils.geometry import undistort_uv
 from nfl_gsplat.utils.logging import get_logger
 
 _LOG = get_logger(__name__)
@@ -52,6 +53,7 @@ def ground_tracks(track, tracks_df, cam: str):
 
     Only VERIFIED frames are used: a frame with ``conf == 0`` had its pose
     filled in from a neighbour, so every position derived from it is a guess.
+    Foot pixels are recorded: a track with a lens undistorts them first.
     """
     df = tracks_df[(tracks_df["cam"] == cam) & (tracks_df["track_id"] >= 0)]
     verified = set(int(f) for f in np.flatnonzero(np.asarray(track.conf) > 0))
@@ -59,11 +61,13 @@ def ground_tracks(track, tracks_df, cam: str):
     by_frame: dict[int, tuple] = {}
     for frame, rows in df[df["frame"].isin(verified)].groupby("frame"):
         intr, pose = track.at(int(frame))
-        k_inv = np.linalg.inv(intr.K())
+        K = intr.K()
+        k_inv = np.linalg.inv(K)
         centre = -pose.R.T @ pose.t
+        feet = undistort_uv(rows[["foot_u", "foot_v"]].to_numpy(np.float64), K, intr.dist)
         ids, xy = [], []
-        for r in rows.itertuples():
-            ray = pose.R.T @ (k_inv @ np.array([r.foot_u, r.foot_v, 1.0]))
+        for r, (fu, fv) in zip(rows.itertuples(), feet):
+            ray = pose.R.T @ (k_inv @ np.array([fu, fv, 1.0]))
             if abs(ray[2]) < 1e-9:          # parallel to the turf, never lands
                 continue
             p = (centre - centre[2] / ray[2] * ray)[:2]

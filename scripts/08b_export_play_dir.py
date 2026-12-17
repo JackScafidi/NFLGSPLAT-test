@@ -41,6 +41,7 @@ import pandas as pd
 from nfl_gsplat.calibration.cameras_io import CameraTrack, write_camera_track
 from nfl_gsplat.calibration.from_players import feet_of
 from nfl_gsplat.calibration.joint_views import MAX_GAP_M, ground_points
+from nfl_gsplat.utils.geometry import undistort_uv
 from nfl_gsplat.tracking import link3d
 from nfl_gsplat.tracking.detect_track import TRACK_COLUMNS
 from nfl_gsplat.tracking.kits import KIT_MARGIN, KIT_PENALTY_M, KitError, kit_margins, labels_from_margins
@@ -105,6 +106,14 @@ def detect_all_frames(model, path, *, conf=0.15, imgsz=1920, device="cuda:0"):
         if res.boxes is not None and len(res.boxes):
             out[i] = res.boxes.xyxy.cpu().numpy()
     return out, (w, h, n)
+
+
+def _pinhole_feet(track, f, boxes):
+    """Box feet (recorded pixels) as the pinhole camera ``track.K[f]`` sees them: undistorted with the
+    frame's lens when the track has one (``--cameras`` with lens.json), unchanged otherwise."""
+    feet = feet_of(boxes)
+    dist = track.distortion(f)
+    return feet if dist is None or len(feet) == 0 else undistort_uv(feet, track.K[f], dist)
 
 
 def fuse_frame(cam_s, feet_s, cam_e, feet_e, *, gap_m=MAX_GAP_M, kit_s=None, kit_e=None):
@@ -321,8 +330,10 @@ def main() -> None:
             be = det_e.get(f, np.zeros((0, 4)))
             ks = kits_s.get(f, np.full(len(bs), -1))
             ke = kits_e.get(f, np.full(len(be), -1))
-            pts, src_s, src_e = fuse_frame((track_s.K[f], track_s.R[f], track_s.t[f]), feet_of(bs),
-                                           (track_e.K[f], track_e.R[f], track_e.t[f]), feet_of(be),
+            pts, src_s, src_e = fuse_frame((track_s.K[f], track_s.R[f], track_s.t[f]),
+                                           _pinhole_feet(track_s, f, bs),
+                                           (track_e.K[f], track_e.R[f], track_e.t[f]),
+                                           _pinhole_feet(track_e, f, be),
                                            kit_s=ks, kit_e=ke)
             if len(pts):
                 placements[f] = pts

@@ -10,7 +10,9 @@ homography ``K [r1 r2 t]``; the frame is warped onto the field's texture
 grid (the same extent and metres-per-pixel as procedural_field) and
 texels are kept where the ray comes from in front of the camera, lands
 inside the frame, and a texel covers at least ``min_px2`` square pixels
-(the far field is foreshortened into nothing).
+(the far field is foreshortened into nothing). A camera with a radial lens
+(CameraTrack.lens) maps the ground through the homography and then the lens, so each
+texel reads the film pixel the lens put it on.
 
 What may not reach the turf, and how it is kept out:
 
@@ -157,18 +159,31 @@ def _warp_mip(img, M, size, lam, interp):
 
 
 def warp_frame(image, K, R, t, *, res_m: float, extent=None, min_px2: float = MIN_PX2, boxes=None,
-               prefilter: bool = False):
+               prefilter: bool = False, dist=None):
     """``(texture [H, W, 3] uint8, valid [H, W] bool)`` of one frame on the
     ground grid; texels whose sample touches a person box in ``boxes`` are
     not valid. ``prefilter`` samples each texel from the pyramid level that
     matches its footprint (a texel near the camera covers many pixels, and a
-    2x2 bilinear sample of them aliases grass and 4-inch paint)."""
+    2x2 bilinear sample of them aliases grass and 4-inch paint).
+
+    ``dist = (k1, k2)`` is the film camera's radial lens at this frame
+    (CameraTrack.distortion). The ground then maps to the film through the
+    homography AND the lens, so each texel reads the pixel the lens actually put
+    it on; a pinhole read of a barrel-distorted frame puts the paint of the
+    frame's edges metres off. None is the pinhole homography, unchanged. The
+    lens path has no ``prefilter`` (a lens with ``prefilter=True`` raises)."""
     import cv2
 
     extent = texture_extent() if extent is None else extent
     h, w = texture_shape(res_m, extent)
     M = ground_homography(K, R, t) @ texel_to_ground(res_m, extent)     # texel -> image
     img = np.ascontiguousarray(np.asarray(image))
+    if dist is not None and (float(dist[0]) != 0.0 or float(dist[1]) != 0.0):
+        if prefilter:
+            raise ValueError("warp_frame: prefilter (05l --prefilter) is not implemented for a camera with a lens "
+                             "(cameras.npz <cam>_lens or lens.json); rerun without --prefilter, or delete lens.json "
+                             "for pinhole cameras.")
+        return _warp_frame_lens(img, M, K, float(dist[0]), float(dist[1]), (w, h), min_px2, boxes)
     cols, rows = np.meshgrid(np.arange(w, dtype=np.float64), np.arange(h, dtype=np.float64))
     p = np.stack([cols, rows, np.ones_like(cols)], axis=-1) @ M.T           # [H, W, 3]
     wgt = p[..., 2]
@@ -312,6 +327,47 @@ def _luma16(bgr) -> np.ndarray:
 
 def _rows_per_chunk(n: int, w: int, bytes_per_sample: int) -> int:
     return max(1, int(MAX_STACK_BYTES // max(1, n * w * bytes_per_sample)))
+
+
+def _warp_frame_lens(img, M, K, k1: float, k2: float, size, min_px2: float, boxes):
+    """:func:`warp_frame` through a radial lens: texel -> pinhole pixel by ``M``,
+    -> film pixel by utils.lens.distort_pixels, sampled with cv2.remap. A texel
+    past the lens's fold-over radius, behind the camera or off the film is not
+    valid; the foreshortening test counts the lens's own area change
+    (det of the radial Jacobian, ``s (s + 2 (k1 + 2 k2 r^2) r^2)``)."""
+    import cv2
+
+    from nfl_gsplat.utils.lens import distort_pixels
+
+    w, h = size
+    K = np.asarray(K, np.float64)
+    cols, rows = np.meshgrid(np.arange(w, dtype=np.float64), np.arange(h, dtype=np.float64))
+    p = np.stack([cols, rows, np.ones_like(cols)], axis=-1) @ M.T             # [H, W, 3]
+    wgt = p[..., 2]
+    front = wgt > 0
+    with np.errstate(divide="ignore", invalid="ignore"):
+        uv_pin = np.where(front[..., None], p[..., :2] / wgt[..., None], np.nan)
+        px2_pin = np.abs(np.linalg.det(M)) / np.abs(wgt) ** 3              # pinhole image area per texel
+    x = (uv_pin[..., 0] - K[0, 2]) / K[0, 0]
+    y = (uv_pin[..., 1] - K[1, 2]) / K[1, 1]
+    r2 = x * x + y * y
+    s = 1.0 + k1 * r2 + k2 * r2 * r2
+    px2 = px2_pin * np.abs(s * (s + 2.0 * (k1 + 2.0 * k2 * r2) * r2))
+    uv = distort_pixels(uv_pin, K, k1, k2)                                   # NaN past the fold-over
+    ih, iw = img.shape[:2]
+    u, v = uv[..., 0], uv[..., 1]
+    with np.errstate(invalid="ignore"):
+        valid = (front & np.isfinite(u) & np.isfinite(v) & (u >= 0) & (u <= iw - 1) & (v >= 0)
+                 & (v <= ih - 1) & (px2 >= min_px2))
+    map_x = np.where(np.isfinite(u), u, -1.0).astype(np.float32)
+    map_y = np.where(np.isfinite(v), v, -1.0).astype(np.float32)
+    warped = cv2.remap(img, map_x, map_y, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+    if boxes is not None and len(boxes):
+        free = (~people_mask(img.shape, boxes)).astype(np.uint8)
+        free_w = cv2.remap(free, map_x, map_y, cv2.INTER_NEAREST, borderMode=cv2.BORDER_CONSTANT,
+                           borderValue=0)
+        valid &= free_w.astype(bool)
+    return warped, valid
 
 
 def median_texture(frames, *, min_count: int = MIN_COUNT):
@@ -800,7 +856,7 @@ def footage_ground(videos, tracks, *, res_m: float, stride: int = 4, extent=None
             # BGR, as procedural_field's texture: texture_to_gaussians flips once.
             bx = boxes.get(cam, {}).get(f) if boxes else None
             frames.append(warp_frame(bgr, K, pose.R, pose.t, res_m=res_m, extent=extent,
-                                     min_px2=min_px2, boxes=bx, prefilter=prefilter))
+                                     min_px2=min_px2, boxes=bx, prefilter=prefilter, dist=tr.distortion(f)))
             has_bx = bx is not None and len(bx)
             feet.append(foot_points(bx, K, pose.R, pose.t) if has_bx else np.zeros((0, 2)))
             used += 1

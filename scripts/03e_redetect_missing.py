@@ -102,7 +102,7 @@ def main():
                 continue
             foot_v = float(b[3]) - BOX_MARGIN_FRAC * hgt
             try:
-                g = ground_point((0.5 * float(b[0] + b[2]), foot_v), K, R, t)
+                g = ground_point((0.5 * float(b[0] + b[2]), foot_v), K, R, t, intr.dist)
             except Exception:  # noqa: BLE001
                 continue
             if not (abs(g[0]) < 57.0 and abs(g[1]) < 25.5):

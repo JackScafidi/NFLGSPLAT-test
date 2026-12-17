@@ -26,6 +26,7 @@ import numpy as np
 import pandas as pd
 
 from nfl_gsplat.errors import CalibrationError, SetupError
+from nfl_gsplat.utils.geometry import undistort_uv
 
 JOINTS = (5, 6, 11, 12)          # COCO shoulders and hips: on the torso, seen from both sides
 SPEED_MIN_MPS: float = 3.0
@@ -34,10 +35,26 @@ SMOOTH_HALF: int = 4
 BOX_MARGIN_FRAC: float = 0.078
 
 
-def _rays(K, R, t, uv):
-    """Ray centres and unit directions for pixels ``uv`` [N, 2]; K, R, t one camera or one per row."""
+def _rays(K, R, t, uv, dist=None):
+    """Ray centres and unit directions for recorded pixels ``uv`` [N, 2]; K, R, t one camera or one per row.
+
+    ``dist`` is the frame's ``(k1, k2)`` (one camera) or ``[N, 2]`` per row (``None``: pinhole): the
+    pixels are undistorted first."""
     K, R, t = np.asarray(K, float), np.asarray(R, float), np.asarray(t, float)
-    uv1 = np.c_[np.asarray(uv, float), np.ones(len(uv))]
+    uv = np.asarray(uv, float)
+    if dist is not None:
+        if K.ndim == 2:
+            uv = undistort_uv(uv, K, dist)
+        else:                                                   # per row: undistort each distinct (K, k1, k2) once
+            dist = np.asarray(dist, float).reshape(len(uv), 2)
+            uv = uv.copy()
+            key = np.c_[K.reshape(len(uv), 9), dist]
+            _, first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True)
+            inv = np.asarray(inv).reshape(-1)
+            for g, i0 in enumerate(first):
+                sel = inv == g
+                uv[sel] = undistort_uv(uv[sel], K[i0], dist[i0])
+    uv1 = np.c_[uv, np.ones(len(uv))]
     if K.ndim == 2:
         C = -R.T @ t
         d = (R.T @ np.linalg.solve(K, uv1.T)).T
@@ -62,6 +79,13 @@ def _miss(C1, d1, C2, d2):
     return np.linalg.norm((C1 + s[:, None] * d1) - (C2 + tt[:, None] * d2), axis=1)
 
 
+def _dist_rows(track, frames: np.ndarray):
+    """``[N, 2]`` (k1, k2) of ``track`` at ``frames``, or None for a pinhole track (the pixels are used as recorded)."""
+    if not getattr(track, "has_distortion", False):
+        return None
+    return np.asarray(track.dist, float)[np.asarray(frames, np.int64)]
+
+
 def _frames_ok(track, frames: np.ndarray) -> np.ndarray:
     """Frames inside the track with a solved camera (conf > 0)."""
     frames = np.asarray(frames, np.int64)
@@ -80,7 +104,7 @@ def _ground_points(track, frames: np.ndarray, uv: np.ndarray) -> np.ndarray:
         return out
     f = np.asarray(frames, np.int64)[ok]
     C, d = _rays(np.asarray(track.K, float)[f], np.asarray(track.R, float)[f], np.asarray(track.t, float)[f],
-                 np.asarray(uv, float)[ok])
+                 np.asarray(uv, float)[ok], _dist_rows(track, f))
     with np.errstate(divide="ignore", invalid="ignore"):
         s = -C[:, 2] / d[:, 2]
     hit = (np.abs(d[:, 2]) >= 1e-9) & (s > 0)
@@ -155,7 +179,7 @@ def miss_by_offset(keypoints: pd.DataFrame, track_a, track_b, moving, offsets, *
     def rays(df, tr):
         f = df["frame"].to_numpy(np.int64)
         return _rays(np.asarray(tr.K, float)[f], np.asarray(tr.R, float)[f], np.asarray(tr.t, float)[f],
-                     df[["x", "y"]].to_numpy(float))
+                     df[["x", "y"]].to_numpy(float), _dist_rows(tr, f))
 
     CA, dA = rays(A, track_a)
     CB, dB = rays(B, track_b)
