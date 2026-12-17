@@ -70,8 +70,9 @@ to [0027](Decisions/0027-play-data-choices.md)). The order is in the
 format, is built and merged (2026-12-02, with [0028](Decisions/0028-play-data-format-questions.md));
 next is stage 2, before and after: keep the body at each step and write what each moved.
 
-First blocker: play 1's inputs aren't on this PC. They're being downloaded
-again; see [the checklist](Reference/play-1-inputs.md), which now includes the
+First blocker: play 1's inputs aren't all here. SMPL-X, VPoser, the SMPLest-X
+weights and the rosters are on the laptop and checked (2026-12-17); the two clips
+and the PC's environment are still to come. See [the checklist](Reference/play-1-inputs.md), which now includes the
 play's `meta.yaml` ([0030](Decisions/0030-one-source-for-game-facts.md), accepted), whose
 `offence:` the owner still fills in. The pipeline reads RED, WHITE, OFFENCE, SEASON and WEEK
 from it and stops when the environment disagrees.
