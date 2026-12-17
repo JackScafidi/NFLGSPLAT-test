@@ -18,6 +18,7 @@ import numpy as np
 import pandas as pd
 
 from nfl_gsplat.errors import SetupError
+from nfl_gsplat.utils.io import atomic_parquet
 
 BOX_COLS = ("bbox_x1", "bbox_y1", "bbox_x2", "bbox_y2")
 
@@ -161,7 +162,7 @@ def relabel_keypoint_tables(play_dir, mapping: dict, suffix: str, *, names: tupl
         kout, kdrop = relabel_keypoints(kdf, mapping)
         b = backup_path(p, suffix)
         shutil.copy2(p, b)
-        kout.to_parquet(p, index=False)
+        atomic_parquet(kout, p, index=False)
         out.append((name, len(kout), kdrop, changed, b.name))
     return out
 

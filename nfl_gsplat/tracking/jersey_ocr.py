@@ -19,6 +19,7 @@ import pandas as pd
 
 from nfl_gsplat.errors import SetupError
 from nfl_gsplat.utils.logging import get_logger
+from nfl_gsplat.utils.io import atomic_parquet
 
 _LOG = get_logger(__name__)
 
@@ -272,7 +273,7 @@ def _main() -> None:  # pragma: no cover - thin CLI wiring, exercised on PACE
         df = pd.read_parquet(pdir.tracks)
         video_paths = {cam: pdir.video(cam) for cam in pdir.cameras}
         out = vote_jersey_numbers(df, video_paths, JerseyOCRConfig(use_gpu=True))
-        out.to_parquet(pdir.tracks, index=False)
+        atomic_parquet(out, pdir.tracks, index=False)
 
     app()
 

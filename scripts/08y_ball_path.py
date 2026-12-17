@@ -26,6 +26,8 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from nfl_gsplat.utils.io import atomic_write_text  # noqa: E402
+
 FPS = 59.94
 G = 9.81
 HAND_RELEASE_Z = 2.0        # the ball leaves the hand about here (m above the turf)
@@ -230,7 +232,7 @@ def main():
     blob_out = {"fps": FPS, "snap": snap, "release": args.release, "catch": args.catch, "down": down, "passer": qb, "receiver": receiver,
                 "centre": centre, "frames": out}
     if not args.dry_run:
-        (P / "ball.json").write_text(json.dumps(blob_out))
+        atomic_write_text(P / "ball.json", json.dumps(blob_out))
         print(f"wrote {P / 'ball.json'} ({len(out)} frames)")
 
 

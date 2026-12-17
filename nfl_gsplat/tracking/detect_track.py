@@ -25,6 +25,7 @@ import pandas as pd
 from nfl_gsplat.errors import SetupError
 from nfl_gsplat.utils.geometry import foot_point_from_bbox
 from nfl_gsplat.utils.logging import get_logger
+from nfl_gsplat.utils.io import atomic_parquet
 
 _LOG = get_logger(__name__)
 
@@ -211,7 +212,7 @@ def _main() -> None:  # pragma: no cover - thin CLI wiring, exercised on PACE
         dfs = [detect_and_track(pdir.video(cam), cam, tcfg) for cam in pdir.cameras]
         df = pd.concat(dfs, ignore_index=True) if dfs else empty_tracks()
         pdir.dir.mkdir(parents=True, exist_ok=True)
-        df.to_parquet(pdir.tracks, index=False)
+        atomic_parquet(df, pdir.tracks, index=False)
         _LOG.info(f"detect_track: {len(df)} detections → {pdir.tracks}")
 
     app()

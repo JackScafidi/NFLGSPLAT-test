@@ -30,6 +30,7 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from nfl_gsplat.tracking.fold import drop_rows, keypoint_map  # noqa: E402
 from nfl_gsplat.tracking.relabel import backup_path, relabel_keypoint_tables  # noqa: E402
+from nfl_gsplat.utils.io import atomic_parquet
 
 
 def main() -> None:
@@ -56,7 +57,7 @@ def main() -> None:
         return
     tb = backup_path(P / "tracks.parquet", ".pre_drop")
     shutil.copy2(P / "tracks.parquet", tb)
-    out.to_parquet(P / "tracks.parquet", index=False)
+    atomic_parquet(out, P / "tracks.parquet", index=False)
     print(f"wrote tracks.parquet (backup {tb.name})")
     for name, n_rows, kdrop, _changed, kb in relabel_keypoint_tables(P, keypoint_map(df, out), ".pre_drop"):
         print(f"{name}: {n_rows} rows written, {kdrop} dropped (backup {kb})")

@@ -34,6 +34,7 @@ from nfl_gsplat.errors import SetupError
 from nfl_gsplat.pose.triangulate import (TriangulationConfig,
                                          triangulate_joints_two_view)
 from nfl_gsplat.utils.logging import get_logger
+from nfl_gsplat.utils.io import atomic_pickle
 
 _LOG = get_logger(__name__)
 
@@ -171,9 +172,8 @@ def main() -> None:
 
     if args.out is not None:
         args.out.parent.mkdir(parents=True, exist_ok=True)
-        with open(args.out, "wb") as fh:
-            pickle.dump({"rows": out_rows, "joints": fused,
-                         "cameras": (cam_a, cam_b)}, fh)
+        atomic_pickle({"rows": out_rows, "joints": fused,
+                     "cameras": (cam_a, cam_b)}, args.out)
         _LOG.info("wrote %s", args.out)
 
 

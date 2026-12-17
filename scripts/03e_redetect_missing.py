@@ -35,6 +35,7 @@ from nfl_gsplat.calibration.cameras_io import load_camera_track  # noqa: E402
 from nfl_gsplat.pose.place_on_field import ground_point  # noqa: E402
 from nfl_gsplat.render.play_timeline import BOX_MARGIN_FRAC  # noqa: E402
 from nfl_gsplat.tracking.kits import kit_margins  # noqa: E402
+from nfl_gsplat.utils.io import atomic_parquet, atomic_pickle
 
 
 def iou(p, q):
@@ -245,7 +246,7 @@ def main():
         return
     b1 = backup(P / "tracks.parquet")
     out = pd.concat([df, pd.DataFrame(new_rows)], ignore_index=True)
-    out.to_parquet(P / "tracks.parquet", index=False)
+    atomic_parquet(out, P / "tracks.parquet", index=False)
     print(f"wrote tracks.parquet (+{len(new_rows)} rows; backup {b1.name})")
     if merged is not None:
         from nfl_gsplat.identity.merge_cameras import PlayerIdentity
@@ -253,7 +254,7 @@ def main():
         for pid, f0, f1, n, conf, med, tlabel, team, _xy in summary:
             merged["merged"][int(pid)] = PlayerIdentity(jersey=0, player=f"P{pid}", team=team or "", height_m=1.85, weight_lb=0.0,
                                                         tracks={a.cam: int(pid)}, votes={})
-        pickle.dump(merged, open(ident, "wb"))
+        atomic_pickle(merged, ident)
         print(f"wrote identity_resolved.pkl (+{len(summary)} unnamed ids; backup {b2.name})")
 
 

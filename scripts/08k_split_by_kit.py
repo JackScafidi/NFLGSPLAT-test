@@ -18,6 +18,7 @@ from pathlib import Path
 import pandas as pd
 
 from nfl_gsplat.tracking.split_by_kit import KIT_MARGIN, MIN_RUN, WINDOW, split_tracks_by_kit
+from nfl_gsplat.utils.io import atomic_parquet
 
 
 def main() -> None:
@@ -48,7 +49,7 @@ def main() -> None:
     if not backup.exists():
         src.replace(backup)
         print(f"kept the input as {backup.name}")
-    out.to_parquet(src, index=False)
+    atomic_parquet(out, src, index=False)
     print(f"wrote {src} ({len(out)} rows)")
 
 

@@ -24,6 +24,7 @@ import numpy as np
 import pandas as pd
 
 from nfl_gsplat.tracking.gap_fill import MAX_GAP, MIN_IOU, fill_gaps
+from nfl_gsplat.utils.io import atomic_parquet
 
 
 def low_conf_pool(video, frames, *, conf: float, keep_above: float, imgsz: int = 1920):
@@ -107,7 +108,7 @@ def main() -> None:
         if "global_player_id" in t.columns:
             e["global_player_id"] = e["track_id"]
         out = pd.concat([t, e[t.columns]], ignore_index=True).sort_values(["cam", "frame", "track_id"])
-        out.to_parquet(path, index=False)
+        atomic_parquet(out, path, index=False)
         print(f"{name}: {len(t)} -> {len(out)} rows; kept {backup.name}")
     print("re-run 05m for the keypoints of the new boxes, then the fits")
 

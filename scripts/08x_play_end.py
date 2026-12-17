@@ -27,6 +27,7 @@ import json
 from pathlib import Path
 
 import numpy as np
+from nfl_gsplat.utils.io import atomic_write_text
 
 
 MOVING_M: float = 0.03        # m/frame (1.8 m/s at 59.94 fps): a body faster than this is moving
@@ -212,7 +213,7 @@ def main():
         out["start"] = max(0, int(out["snap"]) - START_BEFORE)
     print(f"clip from {out.get('start', 0)}; snap {out['snap']}; play dead at frame {out['end']} ({out['how']}" + (f"; carrier id {out['carrier']}, drawn to {out['carrier_last_frame']}" if "carrier" in out else "") + f"); clip to {out['end'] + out['tail']}")
     if not args.dry_run:
-        (args.play_dir / "play_end.json").write_text(json.dumps(out, indent=1))
+        atomic_write_text(args.play_dir / "play_end.json", json.dumps(out, indent=1))
         print(f"wrote {args.play_dir / 'play_end.json'}")
 
 
