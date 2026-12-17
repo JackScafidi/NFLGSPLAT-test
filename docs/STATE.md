@@ -31,7 +31,7 @@ location on every frame out.
 
 | Layer | State |
 | --- | --- |
-| 1, extraction ([play data](Concepts/play-data.md)) | Works for play 1 through `scripts/pipeline_play.sh` (about 30 stages, two Python environments). Machine paths and interpreters now come from `local.yaml` ([0014](Decisions/0014-machine-settings-layer.md)); the two environments aren't built on this PC yet. The [play data format](Reference/play-data-format.md) is built (stage 1), but the pipeline doesn't write it yet. |
+| 1, extraction ([play data](Concepts/play-data.md)) | Works for play 1 through `scripts/pipeline_play.sh` (about 30 stages, two Python environments). Machine paths and interpreters now come from `local.yaml` ([0014](Decisions/0014-machine-settings-layer.md)); on the PC, `pc.json` names the one-environment trial ([0016](Decisions/0016-one-numpy-2-environment.md)) for both, untried on a real play. The [play data format](Reference/play-data-format.md) is built (stage 1), but the pipeline doesn't write it yet. |
 | 4, viewing ([render and viewer](Concepts/render-and-viewer.md)) | 1080p render (`scripts/05k_render_hifi.py`) and the browser viewer (`viewer/play_room.html`, hardcoded to play 1). |
 | 2 and 3 | Not started, by decision ([0002](Decisions/0002-layers-1-and-4-first.md)). |
 
@@ -70,8 +70,9 @@ to [0027](Decisions/0027-play-data-choices.md)). The order is in the
 format, is built and merged (2026-12-02, with [0028](Decisions/0028-play-data-format-questions.md));
 next is stage 2, before and after: keep the body at each step and write what each moved.
 
-First blocker: play 1's inputs aren't on this PC. They're being downloaded
-again; see [the checklist](Reference/play-1-inputs.md), which now includes the
+First blocker: play 1's inputs aren't all here. SMPL-X, VPoser, the SMPLest-X
+weights and the rosters are on the laptop and checked, and the PC's environment
+has the pose stage's packages (2026-12-17); the two clips are still to come. See [the checklist](Reference/play-1-inputs.md), which now includes the
 play's `meta.yaml` ([0030](Decisions/0030-one-source-for-game-facts.md), accepted), whose
 `offence:` the owner still fills in. The pipeline reads RED, WHITE, OFFENCE, SEASON and WEEK
 from it and stops when the environment disagrees.

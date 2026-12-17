@@ -14,6 +14,13 @@ With [remote runs](remote-runs.md), these live on the laptop, in the same
 layout, and a run sends them to the PC. `configs/remote_inputs.yaml` is the
 list it checks.
 
+On the laptop (2026-12-17): items 2, 3, 4 and 6 are in place and every
+required row of `configs/remote_inputs.yaml` is found; the SMPL-X files pass
+`00b`'s load check, both VPoser checkpoints load with torch, and
+`smplest_x_h.pth.tar` (8,246,417,153 bytes) matches Hugging Face's SHA-256
+`80f8273c…59c6f`. The PC's environment is ready (7). Still missing: the two
+clips (1).
+
 Downloads that need your login or a licence are marked **you**. Never commit
 any of these files: `data/` and `third_party/` are gitignored.
 
@@ -38,27 +45,27 @@ the script. The NFL+ licence is for personal viewing.
 
 ## 2. SMPL-X body model (you, licence)
 
-- [ ] Register and accept the licence at https://smpl-x.is.tue.mpg.de/ and
+- [x] Register and accept the licence at https://smpl-x.is.tue.mpg.de/ and
   download the SMPL-X model zip (the `.npz` release). Non-commercial research
   use only.
-- [ ] Install it: `python scripts/00b_install_body_models.py`. It scans
+- [x] Install it: `python scripts/00b_install_body_models.py`. It scans
   `~/Downloads`, or takes the zip paths. It writes
   `data/body_models/smplx/SMPLX_NEUTRAL.npz` (and the other genders) and
   checks each file loads.
 
 ## 3. VPoser checkpoint (you, licence)
 
-- [ ] From the same MPI site family (https://smpl-x.is.tue.mpg.de/), download
+- [x] From the same MPI site family (https://smpl-x.is.tue.mpg.de/), download
   VPoser v2.0 (`V02_05`).
-- [ ] Unpack to `data/body_models/vposer/V02_05/`, with the `snapshots/`
+- [x] Unpack to `data/body_models/vposer/V02_05/`, with the `snapshots/`
   folder (epoch checkpoints) and the `.yaml` beside it. `tests/test_pose_prior.py`
   runs once it's there.
 
 ## 4. SMPLest-X (code and weights)
 
-- [ ] The repo: `scripts/01_download_models.sh` clones
+- [x] The repo: `scripts/01_download_models.sh` clones
   `https://github.com/wqyin/SMPLest-X` to `third_party/SMPLest-X`.
-- [ ] Its pretrained model: `smplest_x_h.pth.tar` and `config_base.py`, into
+- [x] Its pretrained model: `smplest_x_h.pth.tar` and `config_base.py`, into
   `third_party/SMPLest-X/pretrained_models/smplest_x_h/`. The SMPLest-X README
   links the release. Stage `pose_s` / `pose_e` (05c) runs it.
 
@@ -78,15 +85,21 @@ the script. The NFL+ licence is for personal viewing.
 
 ## 6. Rosters (automatic)
 
-- [ ] `python scripts/fetch_nflverse_rosters.py --season 2024` writes
+- [x] `python scripts/fetch_nflverse_rosters.py --season 2024` writes
   `data/rosters/2024/rosters.parquet` and `roster_weekly.parquet` from
   nflverse. Identity (08c) needs them.
 
 ## 7. Settings and environment
 
-- [ ] Build the environment ([decision 0016](../Decisions/0016-one-numpy-2-environment.md):
+- [x] Build the environment ([decision 0016](../Decisions/0016-one-numpy-2-environment.md):
   one NumPy 2 environment; the trial at `C:\Users\jacks\venvs\np2trial` is a
-  start).
+  start). On the PC it exists, `C:\nflg\pc.json` names it for both
+  interpreters, and CUDA sees the RTX 2060. SMPLest-X's model code needs
+  `einops` and `timm`, which the trial's import walk missed; added there
+  2026-12-17 (`pip install einops timm==1.0.14`, nothing else upgraded).
+  `pip check` still reports human_body_prior's `loguru` and `transforms3d`
+  and its torch pin: only its `tools.model_loader` needs them, and
+  `pose_prior.py` doesn't use it.
 - [ ] Copy `local.example.yaml` to `local.yaml` and set `python_nflgsplat` and
   `python_smplx` to that environment's `python.exe` (both the same while
   trying one environment).
