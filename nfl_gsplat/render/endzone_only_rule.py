@@ -32,7 +32,7 @@ MARGIN_PX: float = 20.0        # inside means this far from the frame edge
 
 
 def _inside_sideline(xy, track, f, *, margin: float = MARGIN_PX) -> bool:
-    if track.conf[f] <= 0:
+    if not 0 <= f < len(track.conf) or track.conf[f] <= 0:
         return False
     X = np.array([float(xy[0]), float(xy[1]), 0.0])
     p = track.K[f] @ (track.R[f] @ X + track.t[f])
@@ -219,7 +219,7 @@ def beyond_sideline_span(ground, df, sideline, *, gap: int = 30, cam: str = "sid
                     # dropped for the whole pre-snap; id 40's phantom joins at snap+5 and is caught)
                     edge = lo[pid] + gap if lead_in else hi[pid] - gap
                     if abs(edge - snap) <= presnap_join_max:
-                        sp = side_point(pid, edge, -1 if lead_in else 1)
+                        sp = side_point(pid, edge, 1 if lead_in else -1)   # into the span
                         if sp is not None:
                             jump = float(np.linalg.norm(np.asarray(xy, float) - sp))
                             held = sp

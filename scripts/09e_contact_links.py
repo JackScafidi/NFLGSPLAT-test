@@ -13,6 +13,7 @@ numpy-1 pickles):
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
 import subprocess
 import sys
@@ -63,6 +64,9 @@ def main() -> None:
     chosen = [lk for lk in links if lk.reject is None and lk.direction is None and lk.score >= a.min_score]
     if not chosen:
         return
+    if a.cam == "endzone":       # the links are on the timeline's clock; 08za reads the endzone clip's frames
+        chosen = [dataclasses.replace(lk, birth_first=lk.birth_first + offset, death_last=lk.death_last + offset)
+                  for lk in chosen]
     print("\nto apply:")
     for lk in chosen:
         for cmd in cl.fold_commands(lk, str(P)):

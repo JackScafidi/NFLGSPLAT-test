@@ -96,14 +96,34 @@ P="$1"; SIDE="$2"; END="$3"; LOS="$4"; shift 4
 PLAY="$(basename "$P")"
 # The play's facts. No defaults: until 2026-12 they defaulted to play 1's (KC, BAL,
 # week 1, season 2024, KC on offence), so a second game ran on the wrong rosters and
-# printed nothing to say so. configs/plays/<play>.yaml sets them for a remote run.
+# printed nothing to say so. configs/plays/<play>.yaml sets them for a remote run, and a
+# play-dir's meta.yaml (docs/Decisions/0030) can hold them: loaded first, then checked below.
+# A variable set in the environment AND given by meta.yaml must agree (no silent precedence).
+from_meta() {   # from_meta VAR VALUE-FROM-META KEY: fill VAR from meta.yaml, or fail when the two disagree
+  local var="$1" val="$2" key="$3" cur="${!1:-}"
+  [ -n "$val" ] || return 0
+  if [ -n "$cur" ] && [ "$cur" != "$val" ]; then
+    echo "$var is '$cur' in the environment but $key is '$val' in $P/meta.yaml. Make them agree: unset $var, or fix $key in $P/meta.yaml."
+    exit 1
+  fi
+  printf -v "$var" '%s' "$val"
+}
+if [ -f "$P/meta.yaml" ]; then
+  META_SHELL="$("$PYN" -m nfl_gsplat.utils.meta --shell "$P")" || { echo "$META_SHELL"; exit 1; }
+  eval "$META_SHELL"
+  from_meta RED "${NFLG_COLOURED_KIT:-}" coloured_kit
+  from_meta WHITE "${NFLG_WHITE_KIT:-}" "the other team than coloured_kit"
+  from_meta OFFENCE "${NFLG_OFFENCE:-}" offence
+  from_meta SEASON "${NFLG_SEASON:-}" season
+  from_meta WEEK "${NFLG_WEEK:-}" week
+fi
 RED="${RED:-}"; WHITE="${WHITE:-}"               # the saturated and the white kit's team codes (08c, 08f, 08t, 08u, render.uniform)
 OFFENCE="${OFFENCE:-}"                           # the team with the ball: its formation gives the roles (08n)
 SEASON="${SEASON:-}"; WEEK="${WEEK:-}"           # the game's season and week: 08c reads that week's roster
 missing=""
 for v in RED WHITE OFFENCE SEASON WEEK; do [ -n "${!v}" ] || missing="$missing $v"; done
 if [ -n "$missing" ]; then
-  echo "the play's options are not set:$missing. Set them in the environment or in configs/plays/<play>.yaml"
+  echo "the play's options are not set:$missing. Set them in $P/meta.yaml (coloured_kit, offence, season, week), in the environment, or in configs/plays/<play>.yaml"
   echo "under options:, e.g. RED=KC WHITE=BAL OFFENCE=KC SEASON=2024 WEEK=1 for BAL at KC, 2024 week 1."
   exit 1
 fi
@@ -167,6 +187,13 @@ if [ "$FRESH" = 1 ]; then
         "$P/tracks_identity.parquet" "$P/tracks_unsplit.parquet" "$P/cameras_relative.npz" "$P/field_offset.json" \
         "$P/clip_offset.json" "$P/keypoints_2d.parquet" "$P/cameras_before_smooth.npz" "$P/cameras_before_joint.npz"
   rm -rf "$P/poses_sideline.json.shards" "$P/poses_endzone.json.shards"   # 05c's unfinished batches
+  # 05k keeps any frame already on disk, so old frames would come out as the new render
+  rm -f "$P"/render_hifi/*.png
+  # fine-tuned keypoints carry the old track ids, and no stage here remakes them: set aside, not deleted
+  if [ -f "$P/keypoints_2d_ft2.parquet" ]; then
+    mv -f "$P/keypoints_2d_ft2.parquet" "$P/keypoints_2d_ft2.parquet.prefresh"
+    log "keypoints_2d_ft2.parquet moved to .prefresh: it is keyed by the old ids"
+  fi
 fi
 
 # A marker older than an EARLIER stage's marker was written before that stage last
@@ -231,7 +258,7 @@ fi
 
 if ! done_ endzone; then
   begin endzone "endzone re-solve in the field frame with the mirror check (08 --sideline-from), then export again"
-  "$PYN" scripts/08_reconstruct_all22.py --sideline-from "$P" --root "$ROOT" --sideline "$SIDE" --endzone "$END" \
+  "$PYN" scripts/08_reconstruct_all22.py --sideline-from "$P" --root "$ROOT" --sideline "$SIDE" --endzone "$END" ${GRID_PX:+--max-grid-px "$GRID_PX"} \
      --out "$P/recon_abs.npz" 2>&1 | keep | grep -v "Warning\|warn" | grep -E "mount side|mirror|gap  |reconciled  |player height|Error|Exit" || fail endzone
   "$PYN" scripts/08b_export_play_dir.py --recon "$P/recon_abs.npz" --root "$ROOT" --sideline "$SIDE" --endzone "$END" --out "$P" \
      2>&1 | keep | grep -v "Warning\|warn" | grep -E "cameras:|linked|tracks.parquet" || fail endzone-export
@@ -518,7 +545,13 @@ fi
 
 if ! done_ teams; then
   begin teams "team per id from torso colour where bimodal (08f; refuses otherwise, identity teams stand)"
-  "$PYN" scripts/08f_team_by_colour.py --play-dir "$P" --red "$RED" --white "$WHITE" 2>&1 | keep | grep -v "Warning\|warn" | grep -E "split|refusing|wrote|Error" || true
+  "$PYN" scripts/08f_team_by_colour.py --play-dir "$P" --red "$RED" --white "$WHITE" 2>&1 | keep | grep -v "Warning\|warn" | grep -E "split|refusing|nothing to split|wrote|Error|error:|Traceback"
+  rc08f="${PIPESTATUS[0]}"
+  case "$rc08f" in
+    0) ;;
+    2|3) log "08f refused (exit $rc08f); the identity teams stand";;
+    *) fail teams;;
+  esac
   mark teams
 fi
 
@@ -554,7 +587,7 @@ CUR=measure; mkdir -p "$P/logs"
 echo "=== $(date '+%Y-%m-%d %H:%M:%S') 07l" >> "$P/logs/measure.log"
 log "plausibility rulers on the timeline 05k will draw (07l)"
 GAIT_FLAG=""; [ "${GAIT:-1}" != "0" ] && GAIT_FLAG="--gait"
-"$PYS" scripts/07l_measure_plausibility.py --play-dir "$P" --tag latest --joints $GAIT_FLAG ${LIVE_LO:+--lo "$LIVE_LO"} ${END_LIVE:+--hi "$END_LIVE"} 2>&1 | keep \
+"$PYS" scripts/07l_measure_plausibility.py --play-dir "$P" --tag latest --teams "$RED,$WHITE" --joints $GAIT_FLAG ${LIVE_LO:+--lo "$LIVE_LO"} ${END_LIVE:+--hi "$END_LIVE"} 2>&1 | keep \
    | grep -v "Warning\|warn" | grep -E "^(steps|root|census|joints|report| +worst)|Error|Traceback" || log "07l failed; the render goes ahead unscored"
 
 if ! done_ hifi; then

@@ -46,7 +46,7 @@ ruff check nfl_gsplat tests scripts
 - Never print or commit secrets: the Roboflow key, the NFL login and the Kaggle
   token. Secrets never go in `local.yaml` or `remote.yaml`.
 - Everything runs locally on this PC (RTX 2060, 12 GB). No PACE, no SLURM.
-- Commit or push only when the owner asks.
+- Commit/push via PR unasked; merge/force-push only when asked.
 - Never write a machine path into code. Use `settings.get()`, or add a setting.
 - Don't run `pip install -e .` in the two pipeline environments (`nflgsplat`,
   NumPy 2; `smplx312`, NumPy 1.26). The project pins NumPy below 2.

@@ -1270,6 +1270,7 @@ def build_timeline(frames, ground_by_frame, poses_by_pid, *, default_pose=None,
         seen = np.flatnonzero(np.isfinite(xy).all(1))
         if len(seen) < min_frames:
             continue
+        seen_frames = [frames[k] for k in seen]          # views_by_frame is keyed by frame number, not index
         xy = smooth_xy(despike_xy(fill_gaps(frames, xy), excess_m=despike_m, half=DESPIKE_HALF),
                        along_window=XY_ALONG_WINDOW, centre=ray_centre, along_poly=XY_ALONG_POLY)
         posed = poses_by_pid.get(pid, {})
@@ -1338,7 +1339,7 @@ def build_timeline(frames, ground_by_frame, poses_by_pid, *, default_pose=None,
             # a one-view id pass as two-view at every interpolated frame --
             # past the one-view dedupe and under the two-view tilt limit
             # (measured 2026-09-05: "s/e" printed for one-view ids).
-            views = (tuple(_nearest_views(views_by_frame, pid, f, seen))
+            views = (tuple(_nearest_views(views_by_frame, pid, f, seen_frames))
                      if views_by_frame else ("sideline", "endzone"))
             tl.states.setdefault(f, []).append(PlayerState(
                 pid=pid, xy=xy[i], body_pose=bp[i], global_orient=orient, betas=betas,

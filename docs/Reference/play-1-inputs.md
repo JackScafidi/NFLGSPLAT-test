@@ -90,6 +90,28 @@ the script. The NFL+ licence is for personal viewing.
 - [ ] Copy `local.example.yaml` to `local.yaml` and set `python_nflgsplat` and
   `python_smplx` to that environment's `python.exe` (both the same while
   trying one environment).
+- [ ] Write the play's game facts to
+  `data/all22/bal_at_kc_2024_wk1/play_001/meta.yaml`
+  ([0030](../Decisions/0030-one-source-for-game-facts.md)):
+
+  ```yaml
+  season: 2024
+  week: 1
+  home_team: "KC"
+  away_team: "BAL"
+  coloured_kit: "KC"
+  # offence: "KC" or "BAL"   <- the team with the ball on play 1; the owner fills this in
+  fps: 59.94
+  ```
+
+  `offence` is the team with the ball. This note does not record which team
+  that is, so the owner fills it in (the pipeline stops without it, unless
+  `OFFENCE` is set in the environment).
+
+  Check it with `python -m nfl_gsplat.utils.meta data/all22/bal_at_kc_2024_wk1/play_001`.
+  Remote runs send these as the play file's `RED`, `WHITE`, `OFFENCE`, `SEASON`
+  and `WEEK` options instead. If both give a value and they differ, the
+  pipeline stops and names both.
 
 ## Then
 
@@ -99,7 +121,8 @@ bash scripts/pipeline_play.sh data/all22/bal_at_kc_2024_wk1/play_001 001_Sidelin
 
 `--from-paint` is needed on a fresh play-dir: without it the export stage
 stops unless the play-dir already holds its `recon.npz`. The play's teams,
-season and week have no defaults; set them first (PowerShell:
+season and week have no defaults; `meta.yaml` (above) supplies them, or set
+them first (PowerShell:
 `$env:RED="KC"; $env:WHITE="BAL"; $env:OFFENCE="KC"; $env:SEASON="2024"; $env:WEEK="1"`,
 or `configs/plays/bal-at-kc-2024-wk1-play-001.yaml` for a remote run).
 Compare the result with v122 in [STATE.md](../STATE.md).

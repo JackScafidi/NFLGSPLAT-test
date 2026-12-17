@@ -46,7 +46,7 @@ def main() -> None:
     ev = json.loads((P / "ball.json").read_text())
     ev = ev.get("events", ev)
     snap, release, catch = int(ev["snap"]), int(ev["release"]), int(ev["catch"])
-    down = int(ev.get("down", 10 ** 9))
+    down = 10 ** 9 if ev.get("down") is None else int(ev["down"])     # 08y writes null
     passer = int(ev["passer"])
     teams = {int(k): v for k, v in D["teams"].items()}
     offence = teams.get(passer)

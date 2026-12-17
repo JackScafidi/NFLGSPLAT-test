@@ -28,3 +28,9 @@ def test_specialists_are_vetoed_on_scrimmage_downs_only():
     assert specialist_veto("K") and specialist_veto("p") and specialist_veto("LS")
     assert not specialist_veto("RB") and not specialist_veto("")
     assert not specialist_veto("K", kicking_play=True)
+
+
+def test_a_player_whose_name_starts_with_p_is_still_a_named_player():
+    merged = {1: _pi(15, "Patrick Mahomes"), 2: _pi(15, "Patrick Mahomes")}
+    out, demoted = exclusive_names(merged, {1: (0, 600), 2: (0, 460)}, {1: 8, 2: 1})
+    assert out[2].player == "P2" and [g for g, *_ in demoted] == [2]

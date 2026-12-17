@@ -164,3 +164,19 @@ def test_a_weak_kit_vote_does_not_veto_a_pair():
     # two strong votes that disagree stay vetoed
     e2 = CamTrack("endzone", 0, fr, xy_e, 0, -1, 0.95, 40)
     assert pair_by_appearance([s], [e2], weak_kit=True) == []
+
+
+def test_smoothing_leaves_a_standing_mans_first_and_last_points_where_he_stands():
+    import pandas as pd
+
+    from nfl_gsplat.calibration.cameras_io import CameraTrack
+    from nfl_gsplat.tracking.pair_by_appearance import cam_tracks_from_frame
+
+    T = 30
+    tr = CameraTrack(K=np.repeat(np.eye(3)[None], T, 0), R=np.repeat(np.eye(3)[None], T, 0),
+                     t=np.zeros((T, 3)), conf=np.ones(T), width=1920, height=1080)
+    df = pd.DataFrame([{"cam": "sideline", "track_id": 3, "frame": f, "bbox_x1": 0.0, "bbox_x2": 2.0,
+                        "bbox_y1": 0.0, "bbox_y2": 2.0} for f in range(T)])
+    ankles = {("sideline", f, 3): np.array([-20.0, 10.0]) for f in range(T)}
+    side, _ = cam_tracks_from_frame(df, {"sideline": tr, "endzone": tr}, smooth=15, ankles=ankles)
+    assert np.allclose(side[0].xy, [[-20.0, 10.0]] * T)

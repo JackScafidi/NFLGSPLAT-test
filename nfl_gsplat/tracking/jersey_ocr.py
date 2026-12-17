@@ -134,6 +134,8 @@ def _lazy_ocr_engine(use_gpu: bool, backend: str = "auto"):
 def _read_frame(video: Path | str, frame_idx: int) -> np.ndarray | None:
     cap = cv2.VideoCapture(str(video))
     try:
+        if not cap.isOpened():                   # else every crop is skipped and OCR reads nothing
+            raise SetupError(f"jersey OCR cannot open the clip {video}: copy it into the play-dir")
         cap.set(cv2.CAP_PROP_POS_FRAMES, int(frame_idx))
         ok, img = cap.read()
         return img if ok else None

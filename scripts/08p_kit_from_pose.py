@@ -59,7 +59,8 @@ def main() -> None:
     new_margin = {}
     for cam in sorted(src["cam"].unique()):
         view = src[src["cam"] == cam].reset_index(drop=True)
-        sat = detection_colours(view, P / f"{cam}.mp4", max_per_frame=512,
+        by_body = view.assign(track_id=view["global_player_id"])     # the keypoints' own key
+        sat = detection_colours(by_body, P / f"{cam}.mp4", max_per_frame=512,
                                 joints_by=joints_by_box(kdf, str(cam)))[:, 1]
         ok = np.isfinite(sat)
         try:

@@ -12,6 +12,7 @@ New note: copy [the template](../Templates/journal-entry.md).
 
 | Date | Entry |
 | --- | --- |
+| 2026-12-15 | [Codebase review before play 1 runs here](2026-12-15-codebase-review.md) |
 | 2026-12-02 | [Play data format: built, and its questions settled](2026-12-02-play-data-format-built.md) |
 | 2026-11-30 | [Remote runs: built, and proven with stand-in jobs](2026-11-30-remote-runs-built.md) |
 | 2026-11-29 | [Remote runs: design and PC setup](2026-11-29-remote-runs-setup.md) |

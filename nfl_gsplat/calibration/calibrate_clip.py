@@ -355,6 +355,7 @@ def candidates_for_video(path, *, attempts: int = DEFAULT_ATTEMPTS,
     from ultralytics import YOLO
 
     model = model or YOLO("yolov8n.pt")
+    orientations = kwargs.pop("orientations", ("upright",))
     pool = []
     for attempt in range(attempts):
         images, width, height, _total = sample_frames(
@@ -365,12 +366,12 @@ def candidates_for_video(path, *, attempts: int = DEFAULT_ATTEMPTS,
         for cand in calibrate_candidates(images, width, height,
                                          player_boxes=players,
                                          vertical_deg=vertical_deg,
-                                         orientations=kwargs.pop("orientations", ("upright",)),
+                                         orientations=orientations,
                                          **kwargs):
             cand["attempt"] = attempt
             pool.append(cand)
 
-    if not pool and "quarter-turn" not in kwargs.get("orientations", ()):
+    if not pool and "quarter-turn" not in orientations:
         # Upright found nothing. The quarter turn was dropped from the default
         # because it never won on the first play's sideline and doubled the
         # cost; on the second play's sideline it was the ONLY orientation that

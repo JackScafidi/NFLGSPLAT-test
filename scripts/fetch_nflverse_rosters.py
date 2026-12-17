@@ -28,6 +28,8 @@ from pathlib import Path
 import pandas as pd
 from nfl_gsplat.utils.io import atomic_parquet
 
+from nfl_gsplat import settings
+
 RELEASE = "https://github.com/nflverse/nflverse-data/releases/download"
 
 
@@ -40,7 +42,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--season", type=int, required=True)
-    ap.add_argument("--out", type=Path, default=Path("data/rosters"))
+    ap.add_argument("--out", type=Path, default=settings.get().data_root / "rosters")
     args = ap.parse_args()
 
     out = args.out / str(args.season)

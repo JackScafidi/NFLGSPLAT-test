@@ -98,3 +98,32 @@ def test_the_line_of_scrimmage_survives_a_formation_with_no_stances():
     roles = assign_roles(upright, teams, "KC", los, sign, yc)
     assert roles[9] == "WR" and roles[5] in ("RB", "QB")
     assert all(roles[p] == "DB" for p in (2, 27, 10))
+
+
+def test_a_named_player_starting_with_p_keeps_his_own_build():
+    class Ident:
+        def __init__(self, player, h=1.88, w=225.0):
+            self.player, self.height_m, self.weight_lb = player, h, w
+    merged = {8: Ident("Patrick Mahomes")}
+    assert apply_role_builds(merged, {8: "QB"}) == 0 and merged[8].height_m == 1.88
+
+
+def test_an_unknown_team_is_not_counted_as_the_defence():
+    s, teams = formation()
+    los = line_of_scrimmage(s, teams, "KC")
+    for pid in (100, 101, 102, 103, 104, 105):                # six bodies 08c could not place, far downfield
+        s[pid], teams[pid] = (10.0, float(pid - 100), 1.1, 100), "?"
+    assert line_of_scrimmage(s, teams, "KC") == los
+    assert not set(range(100, 106)) & set(assign_roles(s, teams, "KC", *los))
+
+
+def test_presnap_summary_follows_the_player_id_not_the_stale_track_id():
+    import pandas as pd
+
+    from nfl_gsplat.identity.roles import MIN_FRAMES, presnap_summary
+
+    n = MIN_FRAMES + 1
+    df = pd.DataFrame([{"cam": "sideline", "track_id": 3, "global_player_id": 41, "frame": f,
+                        "bbox_x1": 0.0, "bbox_x2": 10.0, "bbox_y1": 0.0, "bbox_y2": 20.0} for f in range(n)])
+    ground = {f: {41: np.array([1.0, 2.0])} for f in range(n)}
+    assert presnap_summary(ground, df, (0, n - 1))[41][:3] == (1.0, 2.0, 2.0)
