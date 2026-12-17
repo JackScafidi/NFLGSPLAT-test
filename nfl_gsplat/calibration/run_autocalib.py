@@ -74,7 +74,7 @@ def _check_ckpt_classes(ckpt_classes, schema_names):
 
 
 def assemble_track_from_results(results, *, width, height, max_gap: int = 5,
-                                smooth: bool = True) -> CameraTrack:
+                                smooth: bool | str = True, ptz_config=None) -> CameraTrack:
     """Stack per-frame CalibrationResults (None = gap) into a CameraTrack.
 
     Interior short gaps (<= max_gap consecutive) are linearly interpolated.
@@ -91,7 +91,17 @@ def assemble_track_from_results(results, *, width, height, max_gap: int = 5,
     measured on the endzone mosaic path, whose frames are all derived from
     registration homographies against one reference, smoothing moved the
     REFERENCE frame's own camera -- which is exact by construction -- from
-    2.72 px of yard-line reprojection error to 99.69 px, purely as pan lag."""
+    2.72 px of yard-line reprojection error to 99.69 px, purely as pan lag.
+
+    ``smooth`` is ``True`` or ``"one_euro"`` (that filter), ``False`` (none) or ``"ptz"``:
+    ptz_path.smooth_track, one zero-phase smooth pan/tilt/zoom on a fixed mount through the solved
+    frames (``ptz_config``, a ptz_path.PathConfig; default its defaults). The gap frames carry no
+    data there (conf 0), so the motion prior fills them on the tripod instead of the entry-wise
+    interpolation, which let the implied centre wander off it; leading and trailing gaps continue
+    the path at its end velocity rather than holding the end frame."""
+    mode = ("one_euro" if smooth else None) if isinstance(smooth, bool) else smooth
+    if mode not in (None, "one_euro", "ptz"):
+        raise ValueError(f"smooth must be True/False, 'one_euro' or 'ptz', got {smooth!r}")
     T = len(results)
     valid = np.array([r is not None for r in results])
     if not valid.any():
@@ -115,7 +125,7 @@ def assemble_track_from_results(results, *, width, height, max_gap: int = 5,
             flat[:, c] = np.interp(idx, vi, flat[vi, c])
         return flat.reshape(stack.shape)
     K, R, t = _interp(K), _interp(R), _interp(t)
-    if smooth:
+    if mode == "one_euro":
         from nfl_gsplat.pose.temporal_smooth import (OneEuroConfig,
                                                      smooth_param_sequence)
         sm = OneEuroConfig()
@@ -124,7 +134,12 @@ def assemble_track_from_results(results, *, width, height, max_gap: int = 5,
         t = smooth_param_sequence(t, sm)
     for i in range(T):
         U, _, Vt = np.linalg.svd(R[i]); R[i] = U @ Vt
-    return CameraTrack(K=K, R=R, t=t, conf=conf, width=width, height=height)
+    track = CameraTrack(K=K, R=R, t=t, conf=conf, width=width, height=height)
+    if mode == "ptz":
+        from nfl_gsplat.calibration.ptz_path import PathConfig, smooth_track
+
+        track = smooth_track(track, ptz_config or PathConfig()).track
+    return track
 
 
 def _register_sequence(feats_by_frame, hint, image_size):

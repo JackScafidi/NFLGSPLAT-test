@@ -97,10 +97,12 @@ the script. The NFL+ licence is for personal viewing.
 bash scripts/pipeline_play.sh data/all22/bal_at_kc_2024_wk1/play_001 001_Sideline_KC_2-20_BLT_24.mp4 002_Endzone_KC_2-20_BLT_24.mp4 24 --from-paint
 ```
 
-`--from-paint` is needed on a fresh play-dir. Without it the export stage
-looks for a reconstruction in the diagnostics folder. The play's other
-choices default to play 1's (`RED=KC`, `WHITE=BAL`). Compare the result
-with v122 in [STATE.md](../STATE.md).
+`--from-paint` is needed on a fresh play-dir: without it the export stage
+stops unless the play-dir already holds its `recon.npz`. The play's teams,
+season and week have no defaults; set them first (PowerShell:
+`$env:RED="KC"; $env:WHITE="BAL"; $env:OFFENCE="KC"; $env:SEASON="2024"; $env:WEEK="1"`,
+or `configs/plays/bal-at-kc-2024-wk1-play-001.yaml` for a remote run).
+Compare the result with v122 in [STATE.md](../STATE.md).
 
 ## Related
 

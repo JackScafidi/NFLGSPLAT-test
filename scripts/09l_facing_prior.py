@@ -30,6 +30,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from nfl_gsplat.pose import action_class as ac  # noqa: E402
+from nfl_gsplat.pose.clip_offset import load_clip_offset  # noqa: E402
 
 YD = 0.9144
 BDB_GROUP = {"WR": "WR", "TE": "TE", "RB": "RB", "FB": "RB", "QB": "QB", "CB": "DB", "FS": "DB", "SS": "DB", "S": "DB",
@@ -85,7 +86,7 @@ def play_samples(D, P, roles):
     offence = teams.get(int(ev["passer"]))
     passer = int(ev["passer"])
     los_x = float(D["los"]["x"])
-    off = int(json.loads((P / "clip_offset.json").read_text()).get("offset", -15))
+    off = load_clip_offset(P)
     tr = pd.read_parquet(P / "tracks.parquet", columns=["frame", "cam", "global_player_id"])
     ez = set(zip((tr[tr.cam == "endzone"].frame.astype(int) - off).tolist(), tr[tr.cam == "endzone"].global_player_id.astype(int).tolist()))
     bodies = {int(f): {int(q[0]): np.asarray(q[2], float) for q in rows} for f, rows in D["bodies"].items()}

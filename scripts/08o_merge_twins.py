@@ -10,9 +10,10 @@ boxes overlap, and they are the same team. The longer track's id survives; where
 boxes exist on a frame the more confident one does.
 
 Rewrites tracks.parquet (input kept as tracks_untwinned.parquet) and carries
-keypoints_2d.parquet and poses_{sideline,endzone}.json to the merged ids by their boxes
-(originals kept as *_pretwin.*). Must run under numpy 1 (smplx312): the pose caches are
-numpy-1 pickles. Re-run 08c --from-cache and 08n afterwards -- the ids changed.
+keypoints_2d.parquet (and keypoints_2d_ft2.parquet where it exists) and
+poses_{sideline,endzone}.json to the merged ids by their boxes (originals kept as
+*_pretwin.*). Must run under numpy 1 (smplx312): the pose caches are numpy-1 pickles.
+Re-run 08c --from-cache and 08n afterwards -- the ids changed.
 """
 from __future__ import annotations
 
@@ -25,7 +26,8 @@ import pandas as pd
 
 from nfl_gsplat.calibration.cameras_io import load_camera_track
 from nfl_gsplat.render.play_timeline import ankle_ground
-from nfl_gsplat.tracking.relabel import assert_numpy1_for_pickles, relabel_keypoints, relabel_pose_cache
+from nfl_gsplat.tracking.relabel import (assert_numpy1_for_pickles, keypoint_tables, relabel_keypoints,
+                                         relabel_pose_cache)
 from nfl_gsplat.tracking.twins import MAX_ANKLE_GAP_M, MIN_ANKLE_FRAMES, MIN_IOU, apply_merge, merge_map, twin_pairs
 
 
@@ -66,8 +68,9 @@ def main() -> None:
     if args.dry_run:
         print("dry run; nothing written")
         return
+    kps = keypoint_tables(P)                   # keypoints_2d and, where 09h wrote it, keypoints_2d_ft2
     for name, backup in (("tracks.parquet", "tracks_untwinned.parquet"),
-                         ("keypoints_2d.parquet", "keypoints_2d_pretwin.parquet"),
+                         *((kp.name, f"{kp.stem}_pretwin.parquet") for kp in kps),
                          ("poses_sideline.json", "poses_sideline_pretwin.json"),
                          ("poses_endzone.json", "poses_endzone_pretwin.json")):
         src = P / name
@@ -76,9 +79,10 @@ def main() -> None:
     out.to_parquet(P / "tracks.parquet", index=False)
     if (P / "tracks_identity.parquet").exists():
         out.to_parquet(P / "tracks_identity.parquet", index=False)
-    kout, kdrop = relabel_keypoints(kdf, mapping)
-    kout.to_parquet(P / "keypoints_2d.parquet", index=False)
-    print(f"keypoints: {len(kout)} rows written, {kdrop} dropped")
+    for kp in kps:
+        kout, kdrop = relabel_keypoints(pd.read_parquet(kp), mapping)
+        kout.to_parquet(kp, index=False)
+        print(f"keypoints ({kp.name}): {len(kout)} rows written, {kdrop} dropped")
     for cam in ("sideline", "endzone"):
         path = P / f"poses_{cam}.json"
         if not path.exists():

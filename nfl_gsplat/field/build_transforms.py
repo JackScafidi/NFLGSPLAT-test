@@ -117,9 +117,13 @@ def build_transforms_json(
             continue
         track = tracks[cam_name]
         for frame_index, img in frame_list:
+            if not track.in_range(frame_index):
+                # an image past the end of the solved track has no camera; the old clamp gave it
+                # the last frame's pose, a wrong camera the splat would train against
+                dropped.setdefault(cam_name, []).append(int(frame_index))
+                continue
             if min_conf is not None:
-                idx = max(0, min(int(frame_index), track.num_frames - 1))
-                if float(track.conf[idx]) <= min_conf:
+                if float(track.conf[int(frame_index)]) <= min_conf:
                     dropped.setdefault(cam_name, []).append(int(frame_index))
                     continue
             intr, pose = track.at(int(frame_index))
@@ -147,8 +151,8 @@ def build_transforms_json(
         for cam_name, idxs in sorted(dropped.items()):
             _LOG.warning(
                 "build_transforms: dropped %d/%d %s frame(s) whose camera is "
-                "unverified (conf <= %g); they would have trained on a pose "
-                "interpolated from a neighbour. First few: %s",
+                "unverified (conf <= %g) or past the end of the track; they would "
+                "have trained on a borrowed pose. First few: %s",
                 len(idxs), len(frames_by_cam[cam_name]), cam_name, min_conf,
                 idxs[:5])
     if not out["frames"]:

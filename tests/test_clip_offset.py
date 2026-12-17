@@ -46,7 +46,7 @@ def test_offset_recovered_from_a_runner():
             for (u, v), j in zip(uv, (11, 12, 5, 6)):
                 rows.append({"frame": fe, "cam": cam, "global_player_id": 1, "joint": j, "x": u, "y": v, "conf": 0.9})
         foot = project(ta, f, [[x, y, 0.0]])[0]
-        boxes.append({"frame": f, "cam": "sideline", "track_id": 1, "bbox_x1": foot[0] - 20, "bbox_x2": foot[0] + 20,
+        boxes.append({"frame": f, "cam": "sideline", "track_id": 1, "global_player_id": 1, "bbox_x1": foot[0] - 20, "bbox_x2": foot[0] + 20,
                       "bbox_y1": foot[1] - 130, "bbox_y2": foot[1]})
     kdf, tdf = pd.DataFrame(rows), pd.DataFrame(boxes)
     moving = ground_speeds(tdf, ta, fps=fps, speed_min=3.0)

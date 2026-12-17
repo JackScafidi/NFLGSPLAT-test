@@ -71,6 +71,46 @@ def stack_pair(views, cam_a, cam_b, offset):
     return frames, {cam_a: {"uv": uv_a, "conf": c_a}, cam_b: {"uv": uv_b, "conf": c_b}}
 
 
+def stack_pair_frac(views, cam_a, cam_b, offset: float, track_b):
+    """stack_pair with a sub-frame offset (C13): sideline frame f meets the endzone at time f + offset,
+    its keypoints linearly between the two neighbouring endzone frames (a joint counts only where both
+    see it) and only where the endzone camera is solved on both."""
+    from nfl_gsplat.calibration.track_interp import frames_ok
+
+    va, vb = views.get(cam_a, {}), views.get(cam_b, {})
+    rows = []
+    for f in sorted(va):
+        te = f + offset
+        i0 = int(np.floor(te + 1e-9))
+        a = max(0.0, te - i0)
+        i1 = i0 + 1 if a > 0 else i0
+        if i0 in vb and i1 in vb and frames_ok(track_b, [te])[0]:
+            rows.append((f, i0, i1, a))
+    if not rows:
+        return [], None
+    frames = [r[0] for r in rows]
+    uv_a = np.stack([va[f][0] for f in frames])
+    c_a = np.stack([va[f][1] for f in frames])
+    w = np.array([r[3] for r in rows])[:, None]
+    uv0, uv1 = np.stack([vb[r[1]][0] for r in rows]), np.stack([vb[r[2]][0] for r in rows])
+    c0, c1 = np.stack([vb[r[1]][1] for r in rows]), np.stack([vb[r[2]][1] for r in rows])
+    uv_b = (1.0 - w[..., None]) * uv0 + w[..., None] * uv1
+    c_b = np.where((c0 > 0) & (c1 > 0), np.minimum(c0, c1), 0.0)
+    return frames, {cam_a: {"uv": uv_a, "conf": c_a}, cam_b: {"uv": uv_b, "conf": c_b}}
+
+
+class FracRowTrack:
+    """RowTrack for a sub-frame offset: the camera read between frames (calibration.track_interp)."""
+
+    def __init__(self, track, frames, offset: float):
+        self._t, self._frames, self._o = track, [int(f) for f in frames], float(offset)
+
+    def at(self, row):
+        from nfl_gsplat.calibration.track_interp import interpolate_camera
+
+        return interpolate_camera(self._t, self._frames[int(row)] + self._o)
+
+
 class RowTrack:
     """A CameraTrack indexed by observation ROW: the triangulator reads
     ``cameras[cam].at(row)`` for row 0..T-1, while the rows are an arbitrary
@@ -90,7 +130,13 @@ def main() -> None:
     ap.add_argument("--out", type=Path, default=None, help="default <play-dir>/poses_tri.json")
     ap.add_argument("--min-conf", type=float, default=0.3)
     ap.add_argument("--reproj-px-max", type=float, default=20.0)
-    ap.add_argument("--offset", type=int, default=None, help="endzone frame offset; default: solved")
+    ap.add_argument("--offset", type=int, default=None,
+                    help="endzone frame offset; default: <play-dir>/clip_offset.json (05o), which must exist")
+    ap.add_argument("--fractional-offset", action="store_true",
+                    help="use 05o's sub-frame offset (offset_frames, C13): endzone keypoints and camera read "
+                         "between frames. Off by default until it is measured on the PC.")
+    ap.add_argument("--search-offset", action="store_true",
+                    help="search the offset by reprojection instead (blind around the snap; diagnostics only)")
     args = ap.parse_args()
 
     P = args.play_dir
@@ -112,9 +158,10 @@ def main() -> None:
     # clip_offset.json (the players who MOVE) wins over the search below, whose
     # ruler -- every player's reprojection -- is blind around the snap, where
     # players stand still and meet at any offset (play 1: +3 assumed, -15 measured).
-    if args.offset is None and (P / "clip_offset.json").exists():
-        import json
-        args.offset = int(json.loads((P / "clip_offset.json").read_text())["offset"])
+    if args.offset is None and not args.search_offset:
+        from nfl_gsplat.pose.clip_offset import load_clip_offset
+
+        args.offset = load_clip_offset(P)
         print(f"endzone offset {args.offset:+d} from clip_offset.json (05o)")
     if args.offset is None:
         scores = {}
@@ -135,15 +182,26 @@ def main() -> None:
             f"{d:+d}: {scores[d]:.1f}" for d in OFFSETS) + f" -> {cam_b} offset {offset:+d}")
     else:
         offset = args.offset
+    frac = None
+    if args.fractional_offset:
+        from nfl_gsplat.pose.clip_offset import load_clip_offset_frames
+
+        frac = load_clip_offset_frames(P)
+        print(f"endzone sub-frame offset {frac:+.2f} (05o offset_frames) replaces {offset:+d}")
 
     fused: dict = {}
     stats: dict = {}
     n_joints = n_valid = n_obs_joints = 0
     for pid, v in views.items():
-        frames, obs = stack_pair(v, cam_a, cam_b, offset)
+        if frac is None:
+            frames, obs = stack_pair(v, cam_a, cam_b, offset)
+        else:
+            frames, obs = stack_pair_frac(v, cam_a, cam_b, frac, tracks[cam_b])
         if not frames:
             continue
-        cams_d = {cam_a: RowTrack(tracks[cam_a], frames), cam_b: RowTrack(tracks[cam_b], frames, offset)}
+        cams_d = {cam_a: RowTrack(tracks[cam_a], frames),
+                  cam_b: RowTrack(tracks[cam_b], frames, offset) if frac is None
+                  else FracRowTrack(tracks[cam_b], frames, frac)}
         res = triangulate_joints_two_view(obs, cams_d, cfg)
         per = {}
         for i, f in enumerate(frames):
@@ -159,7 +217,7 @@ def main() -> None:
         seen = (obs[cam_a]["conf"] > 0).any(0) | (obs[cam_b]["conf"] > 0).any(0)
         n_obs_joints += int(seen.sum()) * len(frames)
     out = args.out or P / "poses_tri.json"
-    blob = {"fused": fused, "stats": stats, "cameras": (cam_a, cam_b), "offset": int(offset),
+    blob = {"fused": fused, "stats": stats, "cameras": (cam_a, cam_b), "offset": int(offset), "offset_frames": frac,
             "source": "05n keypoints triangulation"}
     with open(out, "wb") as fh:
         pickle.dump(blob, fh)

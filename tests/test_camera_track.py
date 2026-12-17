@@ -28,9 +28,13 @@ def test_camera_track_at_returns_frame_slice():
     assert (intr.width, intr.height) == (1920, 1080)
 
 
-def test_camera_track_at_clamps_out_of_range():
+def test_camera_track_at_refuses_out_of_range_by_default():
+    from nfl_gsplat.errors import CalibrationError
+
     tr = _track(T=5)
-    assert tr.at(99)[1].t[2] == 24.0
+    with pytest.raises(CalibrationError, match="outside the track"):
+        tr.at(99)
+    assert tr.at(99, strict=False)[1].t[2] == 24.0           # the old clamp, by asking for it
 
 
 def test_write_load_roundtrip(tmp_path):
@@ -46,3 +50,45 @@ def test_write_load_roundtrip(tmp_path):
 def test_load_missing_raises(tmp_path):
     with pytest.raises(SetupError, match="cameras.npz"):
         load_camera_track(tmp_path / "nope.npz")
+
+
+@pytest.mark.parametrize("frame,inside", [(-1, False), (0, True), (4, True), (5, False),
+                                          (np.int64(2), True), (2.0, True), (2.5, False), (np.float64(4.0), True)])
+def test_in_range(frame, inside):
+    assert _track(T=5).in_range(frame) is inside
+
+
+@pytest.mark.parametrize("frame", [-1, 5, 2.5, -15])
+def test_strict_lookup_refuses_frames_outside_the_track(frame):
+    from nfl_gsplat.errors import CalibrationError
+
+    with pytest.raises(CalibrationError, match="outside the track"):
+        _track(T=5).at(frame, strict=True)
+
+
+def test_strict_lookup_returns_the_frame_inside_the_track():
+    tr = _track(T=5)
+    for f in (0, 4, np.int64(3)):
+        assert tr.at(f, strict=True)[0].fx == 2600.0 + int(f)
+
+
+@pytest.mark.parametrize("frame,expect", [(-1, 0), (0, 0), (4, 4), (5, 4)])
+def test_at_clamped_is_the_old_clamp(frame, expect):
+    tr = _track(T=5)
+    assert tr.at_clamped(frame)[0].fx == 2600.0 + expect
+    assert tr.at(frame, strict=False)[0].fx == 2600.0 + expect
+
+
+def test_build_transforms_drops_frames_past_the_track(tmp_path):
+    """An extracted image past the end of the solved track used to train on the last frame's pose."""
+    from nfl_gsplat.field.build_transforms import build_transforms_json
+
+    tr = _track(T=5)
+    tr.conf[:] = 1.0
+    frames = {"sideline": [(f, tmp_path / f"s_{f:04d}.png") for f in (0, 4, 5, 9)]}
+    import json
+
+    out = build_transforms_json({"sideline": tr}, frames, tmp_path / "transforms.json", root_dir=tmp_path,
+                                seed_ply_name=None)
+    files = [fr["file_path"] for fr in json.loads(out.read_text())["frames"]]
+    assert files == ["s_0000.png", "s_0004.png"]

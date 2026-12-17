@@ -4,8 +4,9 @@
     python scripts/08s_apply_pairs.py --play-dir P [--proposal pair_proposal.json] [--dry-run]
 
 WHAT IT DOES, AND THE ONE OPERATION IT WILL PERFORM. For a proposal "sideline s <- endzone e" it rewrites
-`global_player_id` from e to s on the ENDZONE rows only, in tracks.parquet and keypoints_2d.parquet. It
-never unions the two ids. A global id spans both cameras, so unioning 11 and 19 to give sideline 11 the
+`global_player_id` from e to s on the ENDZONE rows only, in tracks.parquet and keypoints_2d.parquet (and
+keypoints_2d_ft2.parquet where it exists, which the tri and refit stages read instead). It never unions the
+two ids. A global id spans both cameras, so unioning 11 and 19 to give sideline 11 the
 endzone track 19 would also sweep in sideline 19 -- a different man who happens to carry that number. The
 relabel is the minimal statement of what was measured: "this endzone track belongs to that sideline id".
 
@@ -36,9 +37,15 @@ from __future__ import annotations
 import argparse
 import json
 import shutil
+import sys
 from pathlib import Path
 
 import pandas as pd
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from nfl_gsplat.pose.clip_frames import other_camera_frame  # noqa: E402
+from nfl_gsplat.tracking.relabel import cached_ids, fresh_id, keypoint_tables  # noqa: E402
 
 
 class ApplyError(RuntimeError):
@@ -50,9 +57,10 @@ def frames_of(df: pd.DataFrame, cam: str, pid: int) -> set:
     return set(int(x) for x in g["frame"].unique())
 
 
-def interval_of(row: dict, offset: int) -> tuple:
+def interval_of(row: dict, offset: int, cam: str = "sideline") -> tuple:
     """``(lo, hi)`` in the OTHER camera's frame numbers: the span the join is actually evidenced over,
-    converted from the proposal's own-camera frames by the clip offset. A proposal without one is
+    converted from the proposal's own-camera (``cam``) frames by the clip offset (05o's convention:
+    sideline f beside endzone f + offset, so an endzone proposal subtracts it). A proposal without one is
     refused -- applying a join to a whole track on the strength of the frames where it happened to be
     measured is what left play 1's id 25 with an endzone p90 of 483 px."""
     a, b = row.get("frame_from"), row.get("frame_to")
@@ -61,7 +69,7 @@ def interval_of(row: dict, offset: int) -> tuple:
             f"proposal {row.get('own_id')} <- {row.get('other_id')} carries no agreeing interval "
             "(frame_from/frame_to). Re-run 08r: a join must not be applied beyond the frames whose rays "
             "agree.")
-    return int(a) + int(offset), int(b) + int(offset)
+    return other_camera_frame(int(a), cam, int(offset)), other_camera_frame(int(b), cam, int(offset))
 
 
 def check(df: pd.DataFrame, cam: str, own: int, other: int, *, give_up: bool = False, lo=None, hi=None) -> int:
@@ -78,11 +86,6 @@ def check(df: pd.DataFrame, cam: str, own: int, other: int, *, give_up: bool = F
             f"({lo}-{hi}); relabelling would put two {cam} tracks under id {own} at once. Give one up "
             f"first (--give-up-incumbent), or drop this proposal.")
     return len(clash)
-
-
-def fresh_id(*frames: pd.DataFrame) -> int:
-    """An id no table uses, for a track being moved out of the way rather than deleted."""
-    return max(int(d["global_player_id"].max()) for d in frames) + 1
 
 
 def relabel(df: pd.DataFrame, cam: str, own: int, other: int, *, lo=None, hi=None) -> int:
@@ -127,13 +130,21 @@ def main() -> None:
     tracks_path, kp_path = P / "tracks.parquet", P / "keypoints_2d.parquet"
     tdf = pd.read_parquet(tracks_path)
     kdf = pd.read_parquet(kp_path)
+    # keypoints_2d_ft2.parquet (09h) feeds the tri and refit stages whenever it exists, so it moves with kdf
+    kdfs = {kp: (kdf if kp == kp_path else pd.read_parquet(kp)) for kp in keypoint_tables(P)}
 
-    offset = int(blob.get("offset", 0))
+    def relabel_keys(cam_, own_, other_, lo_, hi_) -> int:
+        """the move in every keypoint table; returns keypoints_2d's row count, the one reported"""
+        return [relabel(k, cam_, own_, other_, lo=lo_, hi=hi_) for k in kdfs.values()][0]
+
+    if "offset" not in blob:
+        raise SystemExit(f"{prop_path} has no 'offset' (written by an older 08r); rerun 08r_pair_by_rays.py")
+    offset = int(blob["offset"])
     print(f"{len(rows)} proposals from {prop_path.name}; relabelling {other} tracks onto {cam} ids, each "
           f"only over the frames its rays agree")
     for r in rows:
         own, oid = int(r["own_id"]), int(r["other_id"])
-        lo, hi = interval_of(r, offset)
+        lo, hi = interval_of(r, offset, cam)
         clash = check(tdf, other, own, oid, give_up=args.give_up_incumbent, lo=lo, hi=hi)
         note = "" if not clash else f", evicting the incumbent {other} {own} from {clash} frames"
         print(f"  {cam} {own:3d} <- {other} {oid:3d}: rays {r['ray_miss_m']} m, turf {r['ground_gap_m']} m "
@@ -144,28 +155,30 @@ def main() -> None:
         print("dry run; nothing written")
         return
 
-    for name, path in (("tracks", tracks_path), ("keypoints", kp_path)):
+    for name, path in (("tracks", tracks_path), *(("keypoints", kp) for kp in kdfs)):
         backup = path.with_name(path.stem + "_prepair" + path.suffix)
         if not backup.exists():
             shutil.copy(path, backup)
             print(f"kept {name} as {backup.name}")
 
     moved_t = moved_k = 0
+    taken = cached_ids(P, proposal=blob)     # ids the caches still hold, even where no row carries them
     for r in rows:
         own, oid = int(r["own_id"]), int(r["other_id"])
-        lo, hi = interval_of(r, offset)
+        lo, hi = interval_of(r, offset, cam)
         if check(tdf, other, own, oid, give_up=args.give_up_incumbent, lo=lo, hi=hi):
             # only the incumbent rows INSIDE the interval are in the way; outside it nothing moves, so
             # the incumbent keeps the id there and the two never share a frame
-            spare = fresh_id(tdf, kdf)
+            spare = fresh_id([tdf, *kdfs.values()], taken)
             n_t = relabel(tdf, other, spare, own, lo=lo, hi=hi)
-            n_k = relabel(kdf, other, spare, own, lo=lo, hi=hi)
+            n_k = relabel_keys(other, spare, own, lo, hi)
             print(f"  {other} {own} gives up the id over {lo}-{hi}: {n_t} track rows and {n_k} keypoint "
                   f"rows moved to the unused id {spare}, where they stay as an unpaired {other} track")
         moved_t += relabel(tdf, other, own, oid, lo=lo, hi=hi)
-        moved_k += relabel(kdf, other, own, oid, lo=lo, hi=hi)
+        moved_k += relabel_keys(other, own, oid, lo, hi)
     tdf.to_parquet(tracks_path, index=False)
-    kdf.to_parquet(kp_path, index=False)
+    for kp, k in kdfs.items():
+        k.to_parquet(kp, index=False)
     print(f"moved {moved_t} track rows and {moved_k} keypoint rows onto {len(rows)} {cam} ids")
     for r in rows:
         own = int(r["own_id"])

@@ -127,7 +127,7 @@ def main() -> None:
     t0 = time.time()
     tracks = load_camera_track(P / "cameras.npz")
     tr = tracks["endzone"]
-    off = clip_offset(P) or 0                                   # clip frame = sideline frame + off
+    off = clip_offset(P)                                        # clip frame = sideline frame + off
     df = pd.read_parquet(P / "tracks.parquet")
     df = df[df["track_id"] >= 0]
     e = df[df["cam"] == "endzone"]
@@ -171,7 +171,7 @@ def main() -> None:
         for fs in frames_s:
             fc = fs + off
             rows = by_clip.get(fc)
-            if rows is None or len(rows) != 17 or fc >= len(tr.conf) or tr.conf[fc] <= 0 or pid not in ground.get(fc, {}):
+            if rows is None or len(rows) != 17 or not tr.in_range(fc) or tr.conf[fc] <= 0 or pid not in ground.get(fc, {}):
                 continue
             rows = rows.sort_values("joint")
             u, c = coco_to_body(rows[["x", "y"]].to_numpy(float), rows["conf"].to_numpy(float), min_conf=args.min_conf)

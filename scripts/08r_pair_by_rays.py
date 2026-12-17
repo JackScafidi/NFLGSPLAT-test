@@ -72,6 +72,7 @@ import pandas as pd
 
 from nfl_gsplat.calibration.cameras_io import load_camera_track
 from nfl_gsplat.calibration.endzone_paint import _closest_points, _rays
+from nfl_gsplat.pose.clip_frames import other_camera_frame
 from nfl_gsplat.pose.keypoint_filter import reject_outliers
 from nfl_gsplat.render.play_timeline import ankle_ground, clip_offset, ground_positions
 
@@ -116,14 +117,18 @@ def ray_miss(cam_a, cam_b, pa, pb):
 def pair_medians(A, B, gs, ge, tracks, cam: str, other: str, offset: int, teams: dict, frames,
                  *, stride: int = 2) -> dict:
     """``{(own id, other id): (ray miss p50, turf gap p50, frames shared)}`` over every frame the two
-    appear together. Medians, not per-frame decisions: a single frame cannot tell neighbours apart."""
+    appear together. Medians, not per-frame decisions: a single frame cannot tell neighbours apart.
+
+    ``offset`` is 05o's clip offset (sideline f beside endzone f + offset); ``cam``'s frame f is read
+    beside the other camera's ``other_camera_frame(f, cam, offset)``, so --cam endzone subtracts it."""
     miss: dict = {}          # {(own, other): [(frame, ray miss)]} -- the frames matter, see agreeing_interval
     turf: dict = {}
     for f in frames[::stride]:
-        ca, cb = cam_of(tracks[cam], f), cam_of(tracks[other], f + offset)
+        fo = other_camera_frame(int(f), cam, offset)
+        ca, cb = cam_of(tracks[cam], f), cam_of(tracks[other], fo)
         if ca is None or cb is None:
             continue
-        S, E = A.get(int(f), {}), B.get(int(f) + offset, {})
+        S, E = A.get(int(f), {}), B.get(fo, {})
         for s, pa in S.items():
             ts = teams.get(s)
             for e, pb in E.items():
@@ -137,7 +142,7 @@ def pair_medians(A, B, gs, ge, tracks, cam: str, other: str, offset: int, teams:
         # ankle-confident frames the rays need -- that subset is exactly where a pairing looks its
         # best. Measured on it, `37 <- 139` reported 0.58 m and passed the gate while the two
         # actually stand 2.69 m apart across their shared span, which is two different men.
-        GS, GE = gs.get(int(f), {}), ge.get(int(f) + offset, {})
+        GS, GE = gs.get(int(f), {}), ge.get(fo, {})
         for s, a in GS.items():
             ts = teams.get(s)
             for e, b in GE.items():

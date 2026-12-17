@@ -847,3 +847,18 @@ def test_owned_name_taken_by_a_folder_is_refused_before_touching_files(tmp_path:
         write(filter_result(), out_dir, overwrite=True)
     assert _snapshot(out_dir) == before
     assert _hidden(out_dir) == []
+
+
+def test_fractional_clip_offset_round_trips(tmp_path) -> None:
+    """C13: a sub-frame offset is kept, not cast to int (-14.5 used to come back as -14)."""
+    from nfl_gsplat.play_data.schema import PlayDataError
+
+    data = from_viewer_json(viewer_doc(), clip_offset_frames=-14.5)
+    assert data.meta["clip_offset_frames"] == -14.5
+    out_dir = tmp_path / "frac"
+    write(data, out_dir)
+    assert read(out_dir).meta["clip_offset_frames"] == -14.5
+    whole = from_viewer_json(viewer_doc(), clip_offset_frames=np.float64(-15.0))
+    assert whole.meta["clip_offset_frames"] == -15 and isinstance(whole.meta["clip_offset_frames"], int)
+    with pytest.raises(PlayDataError):
+        from_viewer_json(viewer_doc(), clip_offset_frames=float("nan"))
